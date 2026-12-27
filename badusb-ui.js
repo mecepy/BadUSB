@@ -1,11 +1,13 @@
 /* ==========================================================================
-   MECEPY BadUSB / BadKB Studio — Kontroler Interfejsu Użytkownika
-   Plik: badusb-ui.js (Etap 5/5 — Edytor blokowy, Drag & Drop, Undo/Redo,
-   Pad myszy, Interaktywny Flipper Zero, Symulator, Sloty i Motywy MECEPY)
+   MECEPY BadUSB / BadKB Studio — Kontroler Interfejsu Użytkownika v2.0
+   Plik: badusb-ui.js (Etap 7/9 — 30 bloków, 12 Smart Blocks, ustawienia
+   każdego kafelka, widok mobilny z zakładkami, Web Serial API, Drag & Drop,
+   Undo/Redo, Symulator, Sloty projektów i Motywy MECEPY)
    Wymaga (w kolejności):
      1. badusb-grafika.js (window.BadUSBGrafika)
      2. badusb-dane.js    (window.BadUSBDane)
      3. badusb-silnik.js  (window.BadUSBSilnik)
+     4. badusb-serial.js  (window.BadUSBSerial — opcjonalnie, zalecane)
    Autor: Mecepy (https://mecepy.github.io/)
    ========================================================================== */
 (function () {
@@ -19,6 +21,7 @@
     const G = window.BadUSBGrafika;
     const D = window.BadUSBDane;
     const S = window.BadUSBSilnik;
+    const USB = window.BadUSBSerial || null;
 
     if (!G || !D || !S) {
       console.error('[MECEPY BadUSB] Brak wymaganych modułów (grafika/dane/silnik).');
@@ -34,6 +37,8 @@
     const $ = (id) => document.getElementById(id);
 
     const elHudFwStatus     = $('hudFwStatus');
+    const elBtnHudUsb       = $('btnHudUsb');
+    const elHudUsbLabel     = $('hudUsbLabel');
     const elBtnThemeSync    = $('btnThemeSync');
     const elThemeSyncLabel  = $('themeSyncLabel');
     const elBtnHudSettings  = $('btnHudSettings');
@@ -45,13 +50,20 @@
     const elPopThemeList    = $('popThemeList');
     const elBtnPopExport    = $('btnPopExportJson');
     const elBtnPopImport    = $('btnPopImportFile');
+    const elBtnPopReplay    = $('btnPopReplayIntro');
     const elBtnPopReset     = $('btnPopResetDefault');
+
+    const elWorkspace       = $('buWorkspace');
+    const elMobileNav       = $('buMobileNav');
+    const elMobStepBadge    = $('mobStepBadge');
+    const elMobErrBadge     = $('mobErrBadge');
 
     const elBtnModeBt       = $('btnModeBt');
     const elHeaderFields    = $('headerFields');
     const elInpInitDelay    = $('inpInitDelay');
     const elInpGlobalDelay  = $('inpGlobalDelay');
     const elHeaderHint      = $('headerHint');
+    const elPaletteCatTabs  = $('paletteCatTabs');
     const elPalette         = $('commandPalette');
     const elMacroOsLabel    = $('macroOsLabel');
     const elMacroSearch     = $('macroSearch');
@@ -83,22 +95,43 @@
     const elBtnCopy         = $('btnCopy');
     const elBtnDownload     = $('btnDownload');
     const elBtnSaveSlot     = $('btnSaveSlot');
+    const elBtnWebSerial    = $('btnWebSerial');
 
+    // Modal projektów
     const elProjectsModal   = $('projectsModal');
     const elBtnCloseProj    = $('btnCloseProjectsModal');
     const elInpNewSlotName  = $('inpNewSlotName');
     const elBtnConfirmSlot  = $('btnConfirmSaveSlot');
     const elSavedSlotsList  = $('savedSlotsList');
 
+    // Modal USB (Web Serial API)
+    const elUsbModal        = $('usbModal');
+    const elBtnCloseUsb     = $('btnCloseUsbModal');
+    const elUsbSupportWarn  = $('usbSupportWarn');
+    const elUsbStatusDot    = $('usbStatusDot');
+    const elUsbConnBadge    = $('usbConnBadge');
+    const elUsbDeviceInfo   = $('usbDeviceInfo');
+    const elBtnUsbConnect   = $('btnUsbConnect');
+    const elBtnUsbDisconn   = $('btnUsbDisconnect');
+    const elBtnUsbUpload    = $('btnUsbUpload');
+    const elBtnUsbUploadLbl = $('btnUsbUploadLabel');
+    const elBtnUsbListFiles = $('btnUsbListFiles');
+    const elUsbSdFilesList  = $('usbSdFilesList');
+    const elUsbLogOutput    = $('usbLogOutput');
+
     const elFileImport      = $('fileImportInput');
     const elToastHost       = $('toastHost');
 
     // =======================================================================
-    // 2. STAN APLIKACJI, HISTORIA UNDO/REDO I SYMULACJA
+    // 2. STAN APLIKACJI, HISTORIA UNDO/REDO, USTAWIENIA KAFELKÓW I SYMULACJA
     // =======================================================================
     let nextStepId = 1;
-    let activeLibTab = 'macros'; // 'macros' | 'templates'
+    let activePalCat = 'smart';   // 'smart' | 'basic' | 'hid' | 'flow'
+    let activeLibTab = 'macros';  // 'macros' | 'templates'
+    let activeMobPane = 'editor'; // 'tools' | 'editor' | 'preview'
     let lastCompiled = null;
+
+    const openSettingsIds = new Set(); // Kafelki z rozwiniętym panelem ustawień
 
     let simController = null;
     let simState = {
@@ -116,6 +149,7 @@
     function assignStepIds(steps) {
       return (Array.isArray(steps) ? steps : []).map((st) => {
         const copy = Object.assign({ enabled: true }, st);
+        copy.opts = D.normalizeStepOpts(copy.opts);
         const existingId = Number(copy.id);
         if (Number.isInteger(existingId) && existingId > 0) {
           if (existingId >= nextStepId) nextStepId = existingId + 1;
@@ -155,11 +189,7 @@
           firstTpl
             ? firstTpl.steps.map((s) => D.createStepData(s.type, s))
             : [
-                makeStep('REM', { text: 'Pierwszy test Flipper Zero' }),
-                makeStep('HOTKEY', { mods: ['GUI'], key: 'r' }),
-                makeStep('DELAY', { ms: 600 }),
-                makeStep('STRINGLN', { text: 'notepad' }),
-                makeStep('DELAY', { ms: 900 }),
+                makeStep('SMART_RUN_APP', { app: 'notepad', args: '', asAdmin: false, waitMs: 900 }),
                 makeStep('STRINGLN', { text: 'Test Flipper Zero BadUSB dziala!' })
               ]
         )
@@ -232,9 +262,9 @@
     function restoreFromSnapshot(snapStr) {
       try {
         const parsed = JSON.parse(snapStr);
-        state.firmware = parsed.firmware || 'momentum';
-        state.os = parsed.os || 'windows';
-        state.plMode = parsed.plMode || 'ascii';
+        state.firmware = D.FIRMWARES[parsed.firmware] ? parsed.firmware : 'momentum';
+        state.os = D.OS_MACROS[parsed.os] ? parsed.os : 'windows';
+        state.plMode = ['ascii', 'altstring', 'raw'].includes(parsed.plMode) ? parsed.plMode : 'ascii';
         state.filename = parsed.filename || 'payload';
         state.header = Object.assign(buildDefaultState().header, parsed.header || {});
         state.steps = assignStepIds(parsed.steps || []);
@@ -247,8 +277,7 @@
       if (undoStack.length === 0) return;
       stopSimulation();
       redoStack.push(cloneStateSnapshot(state));
-      const prev = undoStack.pop();
-      restoreFromSnapshot(prev);
+      restoreFromSnapshot(undoStack.pop());
       updateUndoRedoBtns();
       showToast('Cofnięto ostatnią zmianę.');
     }
@@ -257,8 +286,7 @@
       if (redoStack.length === 0) return;
       stopSimulation();
       undoStack.push(cloneStateSnapshot(state));
-      const next = redoStack.pop();
-      restoreFromSnapshot(next);
+      restoreFromSnapshot(redoStack.pop());
       updateUndoRedoBtns();
       showToast('Ponowiono zmianę.');
     }
@@ -269,7 +297,7 @@
     }
 
     // =======================================================================
-    // 3. POWIADOMIENIA TOAST
+    // 3. POWIADOMIENIA TOAST I NAWIGACJA MOBILNA
     // =======================================================================
     function showToast(msg) {
       if (!elToastHost) return;
@@ -286,6 +314,27 @@
         el.style.transition = 'opacity 0.2s ease, transform 0.2s ease';
         setTimeout(() => el.remove(), 220);
       }, 2500);
+    }
+
+    function setMobilePane(pane) {
+      if (!['tools', 'editor', 'preview'].includes(pane)) return;
+      activeMobPane = pane;
+      if (elWorkspace) elWorkspace.dataset.mobPane = pane;
+      if (elMobileNav) {
+        elMobileNav.querySelectorAll('[data-mob-target]').forEach((b) => {
+          b.classList.toggle('is-active', b.dataset.mobTarget === pane);
+        });
+      }
+      if (window.innerWidth <= 900) {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+    }
+
+    if (elMobileNav) {
+      elMobileNav.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-mob-target]');
+        if (btn) setMobilePane(btn.dataset.mobTarget);
+      });
     }
 
     // =======================================================================
@@ -313,12 +362,8 @@
       const fw = D.FIRMWARES[state.firmware] || D.FIRMWARES.momentum;
       const h = state.header;
 
-      if (elBtnModeBt) {
-        elBtnModeBt.disabled = !fw.bt;
-      }
-      if (!fw.bt && h.mode === 'bt') {
-        h.mode = 'default';
-      }
+      if (elBtnModeBt) elBtnModeBt.disabled = !fw.bt;
+      if (!fw.bt && h.mode === 'bt') h.mode = 'default';
 
       document.querySelectorAll('[data-hmode]').forEach((btn) => {
         btn.classList.toggle('is-active', btn.dataset.hmode === h.mode);
@@ -335,7 +380,7 @@
             Gotowy preset klawiatury USB
             <select class="bu-select" id="selUsbPreset">${presetOpts}</select>
           </label>
-          <div class="bu-field-row">
+          <div class="bu-field-row bu-row-keep">
             <label class="bu-field">
               VID:PID (HEX)
               <input type="text" class="bu-input mono ${vpValid ? '' : 'is-invalid'}" id="inpVidPid" value="${S.escHtml(h.vidPid)}" maxlength="9" placeholder="046D:C31C" />
@@ -356,8 +401,8 @@
             Gotowy preset klawiatury Bluetooth
             <select class="bu-select" id="selBtPreset">${presetOpts}</select>
           </label>
-          <div class="bu-field-row">
-            <label class="bu-field" style="flex:0 0 100px;">
+          <div class="bu-field-row bu-row-keep">
+            <label class="bu-field" style="flex:0 0 96px;">
               Dyrektywa
               <select class="bu-select mono" id="selBtCmd">
                 <option value="BT_ID" ${h.btCmd === 'BT_ID' ? 'selected' : ''}>BT_ID</option>
@@ -407,7 +452,7 @@
             state.header.usbDesc = p.desc;
             persistState();
             renderHeaderPanel();
-            renderOutputs();
+            renderOutputs(false);
           }
         });
       }
@@ -419,7 +464,7 @@
           state.header.vidPid = inpVp.value.toUpperCase();
           inpVp.classList.toggle('is-invalid', !S.isValidVidPid(state.header.vidPid));
           persistState();
-          renderOutputs();
+          renderOutputs(false);
         });
       }
 
@@ -430,7 +475,7 @@
           state.header.vidPid = S.randomVidPid();
           persistState();
           renderHeaderPanel();
-          renderOutputs();
+          renderOutputs(false);
         });
       }
 
@@ -440,7 +485,7 @@
           pushHistory(false);
           state.header.usbDesc = inpDesc.value;
           persistState();
-          renderOutputs();
+          renderOutputs(false);
         });
       }
 
@@ -454,7 +499,7 @@
             state.header.btName = p.name;
             persistState();
             renderHeaderPanel();
-            renderOutputs();
+            renderOutputs(false);
           }
         });
       }
@@ -465,7 +510,7 @@
           pushHistory(true);
           state.header.btCmd = selBtCmd.value;
           persistState();
-          renderOutputs();
+          renderOutputs(false);
         });
       }
 
@@ -476,7 +521,7 @@
           state.header.mac = inpMac.value.toUpperCase();
           inpMac.classList.toggle('is-invalid', !S.isValidMac(state.header.mac));
           persistState();
-          renderOutputs();
+          renderOutputs(false);
         });
       }
 
@@ -487,7 +532,7 @@
           state.header.mac = S.randomMac();
           persistState();
           renderHeaderPanel();
-          renderOutputs();
+          renderOutputs(false);
         });
       }
 
@@ -497,7 +542,7 @@
           pushHistory(false);
           state.header.btName = inpBtName.value;
           persistState();
-          renderOutputs();
+          renderOutputs(false);
         });
       }
 
@@ -507,22 +552,35 @@
           pushHistory(true);
           state.header.duckyLang = selLang.value;
           persistState();
-          renderOutputs();
+          renderOutputs(false);
         });
       }
     }
 
     function renderPalette() {
+      if (elPaletteCatTabs) {
+        elPaletteCatTabs.querySelectorAll('[data-palcat]').forEach((b) => {
+          b.classList.toggle('is-active', b.dataset.palcat === activePalCat);
+        });
+      }
       if (!elPalette) return;
-      elPalette.innerHTML = D.COMMAND_DEFS.map((cmd) => {
+
+      const filtered = D.COMMAND_DEFS.filter((cmd) => cmd.cat === activePalCat);
+      elPalette.innerHTML = filtered.map((cmd) => {
         const supported = S.isStepSupportedByFw({ type: cmd.type }, state.firmware);
+        const tag = cmd.smart
+          ? '<span class="bu-tag-smart">SMART</span>'
+          : (cmd.badkb ? '<span class="bu-tag-badkb">HID</span>' : '');
         return `
-          <button type="button" class="bu-cmd-btn" data-add-cmd="${S.escHtml(cmd.type)}" ${supported ? '' : 'disabled'} title="Dodaj blok ${S.escHtml(cmd.code)}">
-            <span class="bu-cmd-left">
-              ${G.iconSvg(cmd.icon, 14)}
-              <span>${S.escHtml(cmd.label)}</span>
+          <button type="button" class="bu-cmd-btn ${cmd.smart ? 'is-smart-btn' : ''}" data-add-cmd="${S.escHtml(cmd.type)}" ${supported ? '' : 'disabled'} title="Dodaj: ${S.escHtml(cmd.label)}">
+            <span class="bu-cmd-top">
+              <span class="bu-cmd-left">
+                ${G.iconSvg(cmd.icon, 14)}
+                <span>${S.escHtml(cmd.label)}</span>
+              </span>
+              ${tag}
             </span>
-            ${cmd.badkb ? '<span class="bu-tag-badkb">HID</span>' : ''}
+            <span class="bu-cmd-sub">${S.escHtml(cmd.sub || cmd.code)}</span>
           </button>
         `;
       }).join('');
@@ -578,10 +636,286 @@
     }
 
     // =======================================================================
-    // 5. RENDEROWANIE EDYTORA KROKÓW (18 TYPÓW BLOKÓW)
+    // 5. FORMULARZE WSZYSTKICH 30 TYPÓW BLOKÓW + PANEL USTAWIEŃ KAFELKA
     // =======================================================================
     function buildStepBodyHtml(step) {
       switch (step.type) {
+        // --- 12 SMART BLOCKS ---
+        case 'SMART_RUN_APP': {
+          const presets = D.SMART_APP_PRESETS[state.os] || D.SMART_APP_PRESETS.windows;
+          const opts = presets.map((p) => `<option value="${S.escHtml(p.value)}" ${step.app === p.value ? 'selected' : ''}>${S.escHtml(p.label)}</option>`).join('');
+          return `
+            <div class="bu-field-row">
+              <label class="bu-field">
+                Program / ścieżka (np. notepad, C:\\app.exe)
+                <input type="text" class="bu-input mono" data-prop="app" value="${S.escHtml(step.app)}" placeholder="notepad" />
+              </label>
+              <label class="bu-field" style="flex:0 0 185px;">
+                Szybki wybór (${S.escHtml(state.os)})
+                <select class="bu-select" data-prop-sel="app">
+                  <option value="">(wybierz z listy...)</option>
+                  ${opts}
+                </select>
+              </label>
+            </div>
+            <div class="bu-field-row">
+              <label class="bu-field">
+                Argumenty startowe (opcjonalnie)
+                <input type="text" class="bu-input mono" data-prop="args" value="${S.escHtml(step.args)}" placeholder="np. --incognito lub plik.txt" />
+              </label>
+              <label class="bu-field" style="flex:0 0 120px;">
+                Czekaj po starcie (ms)
+                <input type="number" class="bu-input mono" data-prop="waitMs" min="0" max="30000" step="100" value="${Number(step.waitMs) || 800}" />
+              </label>
+            </div>
+            <label class="bu-check-inline">
+              <input type="checkbox" data-prop-chk="asAdmin" ${step.asAdmin ? 'checked' : ''} />
+              <span>Uruchom jako Administrator (${state.os === 'windows' ? 'Ctrl+Shift+Enter + UAC' : 'sudo'})</span>
+            </label>
+          `;
+        }
+
+        case 'SMART_OPEN_FOLDER': {
+          const presets = D.SMART_FOLDER_PRESETS[state.os] || D.SMART_FOLDER_PRESETS.windows;
+          const opts = presets.map((p) => `<option value="${S.escHtml(p.value)}" ${step.path === p.value ? 'selected' : ''}>${S.escHtml(p.label)}</option>`).join('');
+          return `
+            <div class="bu-field-row">
+              <label class="bu-field">
+                Ścieżka folderu do otwarcia
+                <input type="text" class="bu-input mono" data-prop="path" value="${S.escHtml(step.path)}" placeholder="%USERPROFILE%\\Desktop" />
+              </label>
+              <label class="bu-field" style="flex:0 0 190px;">
+                Gotowy katalog (${S.escHtml(state.os)})
+                <select class="bu-select" data-prop-sel="path">
+                  <option value="">(wybierz folder...)</option>
+                  ${opts}
+                </select>
+              </label>
+            </div>
+            <label class="bu-field" style="max-width:160px;">
+              Pauza na otwarcie (ms)
+              <input type="number" class="bu-input mono" data-prop="waitMs" min="0" max="30000" step="100" value="${Number(step.waitMs) || 700}" />
+            </label>
+          `;
+        }
+
+        case 'SMART_OPEN_URL':
+          return `
+            <label class="bu-field">
+              Adres strony WWW (URL)
+              <input type="text" class="bu-input mono" data-prop="url" value="${S.escHtml(step.url)}" placeholder="https://mecepy.github.io/" />
+            </label>
+            <div class="bu-field-row">
+              <label class="bu-field">
+                Przeglądarka
+                <select class="bu-select" data-prop="browser">
+                  <option value="default" ${step.browser === 'default' ? 'selected' : ''}>Domyślna systemowa</option>
+                  <option value="chrome" ${step.browser === 'chrome' ? 'selected' : ''}>Google Chrome</option>
+                  <option value="edge" ${step.browser === 'edge' ? 'selected' : ''}>Microsoft Edge</option>
+                  <option value="firefox" ${step.browser === 'firefox' ? 'selected' : ''}>Mozilla Firefox</option>
+                  <option value="brave" ${step.browser === 'brave' ? 'selected' : ''}>Brave</option>
+                </select>
+              </label>
+              <label class="bu-field" style="flex:0 0 120px;">
+                Pauza po (ms)
+                <input type="number" class="bu-input mono" data-prop="waitMs" min="0" max="30000" step="100" value="${Number(step.waitMs) || 700}" />
+              </label>
+            </div>
+            <label class="bu-check-inline">
+              <input type="checkbox" data-prop-chk="incognito" ${step.incognito ? 'checked' : ''} />
+              <span>Otwórz w trybie prywatnym / Incognito</span>
+            </label>
+          `;
+
+        case 'SMART_SHELL_CMD':
+          return `
+            <div class="bu-field-row">
+              <label class="bu-field">
+                Powłoka (${S.escHtml(state.os)})
+                <select class="bu-select" data-prop="shell">
+                  ${state.os === 'windows' ? `
+                    <option value="powershell" ${step.shell === 'powershell' ? 'selected' : ''}>Windows PowerShell</option>
+                    <option value="cmd" ${step.shell === 'cmd' ? 'selected' : ''}>Wiersz poleceń (CMD)</option>
+                    <option value="wt" ${step.shell === 'wt' ? 'selected' : ''}>Windows Terminal (wt)</option>
+                  ` : `
+                    <option value="terminal" selected>Terminal systemowy (${S.escHtml(state.os)})</option>
+                  `}
+                </select>
+              </label>
+              <label class="bu-field" style="flex:0 0 130px;">
+                Start konsoli (ms)
+                <input type="number" class="bu-input mono" data-prop="waitMs" min="200" max="30000" step="100" value="${Number(step.waitMs) || 900}" />
+              </label>
+            </div>
+            <label class="bu-field">
+              Polecenie do wykonania
+              <textarea class="bu-textarea mono" data-prop="command" placeholder="np. ipconfig /all">${S.escHtml(step.command)}</textarea>
+            </label>
+            <div class="bu-btn-row" style="gap:12px;">
+              <label class="bu-check-inline">
+                <input type="checkbox" data-prop-chk="keepOpen" ${step.keepOpen !== false ? 'checked' : ''} />
+                <span>Zostaw okno otwarte</span>
+              </label>
+              <label class="bu-check-inline">
+                <input type="checkbox" data-prop-chk="asAdmin" ${step.asAdmin ? 'checked' : ''} />
+                <span>Jako Administrator</span>
+              </label>
+              ${state.os === 'windows' ? `
+                <label class="bu-check-inline">
+                  <input type="checkbox" data-prop-chk="minimized" ${step.minimized ? 'checked' : ''} />
+                  <span>Zminimalizowane</span>
+                </label>
+              ` : ''}
+            </div>
+          `;
+
+        case 'SMART_CREATE_FILE':
+          return `
+            <label class="bu-field">
+              Ścieżka docelowa pliku (${state.os === 'windows' ? 'np. %USERPROFILE%\\Desktop\\notatka.txt' : 'np. ~/Desktop/notatka.txt'})
+              <input type="text" class="bu-input mono" data-prop="path" value="${S.escHtml(step.path)}" />
+            </label>
+            <label class="bu-field">
+              Zawartość pliku (obsługuje wiele linii)
+              <textarea class="bu-textarea mono" data-prop="content">${S.escHtml(step.content)}</textarea>
+            </label>
+            <div class="bu-field-row" style="align-items:center;">
+              <label class="bu-check-inline">
+                <input type="checkbox" data-prop-chk="openAfter" ${step.openAfter ? 'checked' : ''} />
+                <span>Otwórz plik zaraz po utworzeniu</span>
+              </label>
+              <label class="bu-field" style="flex:0 0 120px;">
+                Pauza po (ms)
+                <input type="number" class="bu-input mono" data-prop="waitMs" min="200" max="15000" step="100" value="${Number(step.waitMs) || 600}" />
+              </label>
+            </div>
+          `;
+
+        case 'SMART_CLIPBOARD':
+          return `
+            <label class="bu-field">
+              Tekst do umieszczenia w schowku systemowym
+              <textarea class="bu-textarea mono" data-prop="text">${S.escHtml(step.text)}</textarea>
+            </label>
+            <div class="bu-btn-row" style="gap:12px;">
+              <label class="bu-check-inline">
+                <input type="checkbox" data-prop-chk="pasteNow" ${step.pasteNow !== false ? 'checked' : ''} />
+                <span>Od razu wklej (${state.os === 'macos' ? 'Cmd+V' : 'Ctrl+V'})</span>
+              </label>
+              <label class="bu-check-inline">
+                <input type="checkbox" data-prop-chk="pressEnter" ${step.pressEnter ? 'checked' : ''} />
+                <span>Wciśnij ENTER po wklejeniu</span>
+              </label>
+            </div>
+          `;
+
+        case 'SMART_POPUP':
+          return `
+            <div class="bu-field-row">
+              <label class="bu-field">
+                Tytuł okna
+                <input type="text" class="bu-input" data-prop="title" value="${S.escHtml(step.title)}" placeholder="MECEPY BadUSB" />
+              </label>
+              <label class="bu-field" style="flex:0 0 140px;">
+                Typ ikony
+                <select class="bu-select" data-prop="iconType">
+                  <option value="info" ${step.iconType === 'info' ? 'selected' : ''}>Informacja</option>
+                  <option value="warn" ${step.iconType === 'warn' ? 'selected' : ''}>Ostrzeżenie</option>
+                  <option value="error" ${step.iconType === 'error' ? 'selected' : ''}>Błąd</option>
+                </select>
+              </label>
+            </div>
+            <label class="bu-field">
+              Treść komunikatu
+              <input type="text" class="bu-input" data-prop="message" value="${S.escHtml(step.message)}" placeholder="Skrypt zakończony!" />
+            </label>
+          `;
+
+        case 'SMART_DOWNLOAD':
+          return `
+            <label class="bu-field">
+              Adres URL pliku do pobrania
+              <input type="text" class="bu-input mono" data-prop="url" value="${S.escHtml(step.url)}" placeholder="https://example.com/plik.txt" />
+            </label>
+            <label class="bu-field">
+              Ścieżka zapisu na dysku
+              <input type="text" class="bu-input mono" data-prop="dest" value="${S.escHtml(step.dest)}" placeholder="%USERPROFILE%\\Downloads\\plik.txt" />
+            </label>
+            <div class="bu-field-row" style="align-items:center;">
+              <label class="bu-check-inline">
+                <input type="checkbox" data-prop-chk="openAfter" ${step.openAfter ? 'checked' : ''} />
+                <span>Otwórz plik po pobraniu</span>
+              </label>
+              <label class="bu-field" style="flex:0 0 130px;">
+                Czas na pobr. (ms)
+                <input type="number" class="bu-input mono" data-prop="waitMs" min="300" max="30000" step="200" value="${Number(step.waitMs) || 1200}" />
+              </label>
+            </div>
+          `;
+
+        case 'SMART_SYSTEM': {
+          const opts = D.SMART_SYSTEM_ACTIONS.map((a) => `<option value="${S.escHtml(a.code)}" ${step.action === a.code ? 'selected' : ''}>${S.escHtml(a.label)}</option>`).join('');
+          return `
+            <label class="bu-field">
+              Akcja systemowa (automatycznie dopasowana do ${S.escHtml(state.os)})
+              <select class="bu-select" data-prop="action">${opts}</select>
+            </label>
+          `;
+        }
+
+        case 'SMART_WINDOW': {
+          const opts = D.SMART_WINDOW_ACTIONS.map((a) => `<option value="${S.escHtml(a.code)}" ${step.action === a.code ? 'selected' : ''}>${S.escHtml(a.label)}</option>`).join('');
+          return `
+            <label class="bu-field">
+              Akcja na aktywnym oknie (${S.escHtml(state.os)})
+              <select class="bu-select" data-prop="action">${opts}</select>
+            </label>
+          `;
+        }
+
+        case 'SMART_AUTO_LOGIN':
+          return `
+            <div class="bu-field-row">
+              <label class="bu-field">
+                Pole 1 (np. login / e-mail)
+                <input type="text" class="bu-input mono" data-prop="field1" value="${S.escHtml(step.field1)}" />
+              </label>
+              <label class="bu-field">
+                Pole 2 (np. hasło / kod)
+                <input type="text" class="bu-input mono" data-prop="field2" value="${S.escHtml(step.field2)}" />
+              </label>
+            </div>
+            <div class="bu-field-row" style="align-items:center;">
+              <label class="bu-field" style="flex:0 0 110px;">
+                Liczba TAB
+                <input type="number" class="bu-input mono" data-prop="tabCount" min="1" max="10" value="${Number(step.tabCount) || 1}" />
+              </label>
+              <label class="bu-field" style="flex:0 0 120px;">
+                Pauza (ms)
+                <input type="number" class="bu-input mono" data-prop="stepDelay" min="0" max="5000" step="50" value="${Number(step.stepDelay) || 150}" />
+              </label>
+              <label class="bu-check-inline">
+                <input type="checkbox" data-prop-chk="pressEnter" ${step.pressEnter !== false ? 'checked' : ''} />
+                <span>Wyślij ENTER</span>
+              </label>
+            </div>
+          `;
+
+        case 'SMART_NET_DIAG': {
+          const opts = D.SMART_DIAG_MODES.map((m) => `<option value="${S.escHtml(m.code)}" ${step.mode === m.code ? 'selected' : ''}>${S.escHtml(m.label)}</option>`).join('');
+          return `
+            <label class="bu-field">
+              Zakres diagnostyki własnego komputera (${S.escHtml(state.os)})
+              <select class="bu-select" data-prop="mode">${opts}</select>
+            </label>
+            <label class="bu-check-inline">
+              <input type="checkbox" data-prop-chk="saveToFile" ${step.saveToFile ? 'checked' : ''} />
+              <span>Zapisz wynik do pliku raport_pc.txt na Pulpicie i otwórz</span>
+            </label>
+          `;
+        }
+
+        // --- 18 BLOKÓW PODSTAWOWYCH ---
         case 'DELAY':
           return `
             <div class="bu-field-row">
@@ -635,8 +969,8 @@
                 <input type="text" class="bu-input mono" data-prop="text" value="${S.escHtml(step.text)}" />
               </label>
             </div>
-            <label style="display:inline-flex;align-items:center;gap:6px;font-size:0.75rem;color:var(--text-secondary);cursor:pointer;">
-              <input type="checkbox" data-prop-chk="pressEnter" ${step.pressEnter ? 'checked' : ''} style="accent-color:var(--bu-accent);" />
+            <label class="bu-check-inline">
+              <input type="checkbox" data-prop-chk="pressEnter" ${step.pressEnter ? 'checked' : ''} />
               <span>Wciśnij ENTER po wpisaniu tekstu (STRINGLN)</span>
             </label>
           `;
@@ -669,7 +1003,7 @@
         }
 
         case 'ENTER':
-          return `<div class="bu-hint">Wysyła pojedyncze naciśnięcie klawisza <code>ENTER</code>.</div>`;
+          return `<div class="bu-hint">Wysyła pojedyncze naciśnięcie klawisza <code>ENTER</code> (możesz go powtórzyć w ustawieniach tego kafelka).</div>`;
 
         case 'MEDIA': {
           const opts = D.MEDIA_KEYS.map((m) => `<option value="${S.escHtml(m.code)}" ${step.mediaKey === m.code ? 'selected' : ''}>${S.escHtml(m.label)}</option>`).join('');
@@ -684,7 +1018,7 @@
         case 'MOUSEMOVE':
           return `
             <div class="bu-field-row" style="align-items:center;">
-              <div style="display:flex;gap:8px;flex:1;">
+              <div style="display:flex;gap:8px;flex:1;width:100%;">
                 <label class="bu-field">
                   Oś X (-127..127)
                   <input type="number" class="bu-input mono" data-prop="x" min="-127" max="127" value="${Number(step.x) || 0}" />
@@ -751,7 +1085,7 @@
         case 'REPEAT':
           return `
             <label class="bu-field">
-              Ile razy powtórzyć poprzedni krok skryptu
+              Ile razy powtórzyć poprzednią linię skryptu
               <input type="number" class="bu-input mono" data-prop="count" min="1" max="9999" value="${Number(step.count) || 1}" />
             </label>
           `;
@@ -820,26 +1154,79 @@
       }
     }
 
+    function buildStepSettingsHtml(step) {
+      const o = S.getStepOpts(step);
+      return `
+        <div class="bu-step-settings">
+          <div class="bu-step-settings-head">
+            <span>Ustawienia tego kroku</span>
+            <button type="button" class="bu-mini-btn" data-act="reset-opts">Resetuj opcje</button>
+          </div>
+          <div class="bu-step-settings-grid">
+            <label class="bu-field">
+              Powtórz ten krok (razy, 1–99)
+              <input type="number" class="bu-input mono" data-opt="repeat" min="1" max="99" value="${o.repeat}" />
+            </label>
+            <label class="bu-field">
+              Tempo pisania tego kroku (ms/zn, 0=domyślne)
+              <input type="number" class="bu-input mono" data-opt="charDelay" min="0" max="5000" step="5" value="${o.charDelay}" />
+            </label>
+            <label class="bu-field">
+              Opóźnienie PRZED krokiem (ms)
+              <input type="number" class="bu-input mono" data-opt="delayBefore" min="0" max="60000" step="100" value="${o.delayBefore}" />
+            </label>
+            <label class="bu-field">
+              Opóźnienie PO kroku / powtórzeniu (ms)
+              <input type="number" class="bu-input mono" data-opt="delayAfter" min="0" max="60000" step="100" value="${o.delayAfter}" />
+            </label>
+            <label class="bu-field">
+              Polskie znaki w tym kroku
+              <select class="bu-select" data-opt="plMode">
+                <option value="inherit" ${o.plMode === 'inherit' ? 'selected' : ''}>Globalne (z górnego paska)</option>
+                <option value="ascii" ${o.plMode === 'ascii' ? 'selected' : ''}>Wymuś ASCII (bez ogonków)</option>
+                <option value="altstring" ${o.plMode === 'altstring' ? 'selected' : ''}>Wymuś ALTSTRING (Windows)</option>
+                <option value="raw" ${o.plMode === 'raw' ? 'selected' : ''}>Wymuś oryginał UTF-8</option>
+              </select>
+            </label>
+            <label class="bu-field">
+              Komentarz REM nad krokiem
+              <input type="text" class="bu-input mono" data-opt="note" value="${S.escHtml(o.note)}" placeholder="opcjonalna etykieta..." />
+            </label>
+          </div>
+        </div>
+      `;
+    }
+
+    function buildMetaChipsHtml(step) {
+      const badges = S.getStepOptBadges(step);
+      if (badges.length === 0) return '';
+      return badges.map((b) => `<span class="bu-meta-chip ${b.kind === 'time' ? 'is-time' : ''}">${S.escHtml(b.text)}</span>`).join('');
+    }
+
     function renderSteps(stepWarningsMap = {}) {
       if (elStepCount) elStepCount.textContent = String(state.steps.length);
+      if (elMobStepBadge) elMobStepBadge.textContent = String(state.steps.length);
 
       if (state.steps.length === 0) {
         elStepsList.innerHTML = `
           <div class="bu-steps-empty">
             <strong>Lista kroków jest pusta</strong>
-            Kliknij blok akcji lub gotowe makro w lewym panelu, albo użyj przycisku <strong>Importuj</strong>, aby wczytać istniejący plik <code>.txt</code> z Flippera.
+            Wybierz inteligentne narzędzie, pojedynczy blok albo makro w panelu <strong>Narzędzia</strong>, lub użyj <strong>Importuj</strong>, aby wczytać plik <code>.txt</code> z Flippera.
           </div>
         `;
         return;
       }
 
       elStepsList.innerHTML = state.steps.map((step, idx) => {
-        const def = D.COMMAND_MAP.get(step.type) || { code: step.type, badge: 'b-rem' };
+        const def = D.COMMAND_MAP.get(step.type) || { code: step.type, badge: 'b-rem', smart: false };
         const enabled = step.enabled !== false;
         const warns = stepWarningsMap[step.id] || [];
         const isSimHere = simState.running && simState.activeStepId === step.id;
+        const settingsOpen = openSettingsIds.has(step.id);
+        const hasOpts = S.hasCustomOpts(step);
 
         const classes = ['bu-step-card'];
+        if (def.smart) classes.push('is-smart');
         if (!enabled) classes.push('is-disabled');
         if (warns.length > 0 && enabled) classes.push('has-warn');
         if (isSimHere) classes.push('is-sim-active');
@@ -853,9 +1240,13 @@
                 </span>
                 <span class="bu-step-num">#${idx + 1}</span>
                 <span class="bu-step-badge ${def.badge}">${S.escHtml(def.code)}</span>
+                <span class="bu-step-meta-chips" data-meta-chips="${step.id}">${buildMetaChipsHtml(step)}</span>
                 ${!enabled ? '<span class="bu-hint">(wyłączony)</span>' : ''}
               </div>
               <div class="bu-step-actions">
+                <button type="button" class="bu-icon-btn ${settingsOpen ? 'is-active' : ''} ${hasOpts ? 'has-custom-opts' : ''}" data-act="settings" title="Ustawienia kroku (powtórzenia, opóźnienia, tempo, znaki PL)">
+                  ${G.iconSvg('sliders', 14)}
+                </button>
                 <button type="button" class="bu-icon-btn" data-act="toggle" title="${enabled ? 'Wyłącz tymczasowo (zakomentuj jako REM)' : 'Włącz ponownie'}">
                   ${G.iconSvg(enabled ? 'eye' : 'eyeOff', 14)}
                 </button>
@@ -874,21 +1265,29 @@
               </div>
             </div>
             ${buildStepBodyHtml(step)}
+            ${settingsOpen ? buildStepSettingsHtml(step) : ''}
             ${warns.length > 0 && enabled ? `<div class="bu-step-warn">${warns.map((w) => S.escHtml(w)).join('<br />')}</div>` : ''}
           </article>
         `;
       }).join('');
     }
 
-    function updateStepWarningStates(stepWarningsMap) {
+    function updateStepDecorationsInPlace(stepWarningsMap) {
       elStepsList.querySelectorAll('.bu-step-card').forEach((card) => {
         const id = Number(card.dataset.stepId);
         const step = state.steps.find((x) => x.id === id);
-        const enabled = !step || step.enabled !== false;
+        if (!step) return;
+        const enabled = step.enabled !== false;
         const warns = enabled ? (stepWarningsMap[id] || []) : [];
 
         card.classList.toggle('has-warn', warns.length > 0);
         card.classList.toggle('is-sim-active', simState.running && simState.activeStepId === id);
+
+        const chipsHost = card.querySelector(`[data-meta-chips="${id}"]`);
+        if (chipsHost) chipsHost.innerHTML = buildMetaChipsHtml(step);
+
+        const setBtn = card.querySelector('[data-act="settings"]');
+        if (setBtn) setBtn.classList.toggle('has-custom-opts', S.hasCustomOpts(step));
 
         let warnBox = card.querySelector('.bu-step-warn');
         if (warns.length > 0) {
@@ -912,9 +1311,14 @@
       lastCompiled = compiled;
 
       if (rebuildSteps) renderSteps(compiled.stepWarnings);
-      else updateStepWarningStates(compiled.stepWarnings);
+      else updateStepDecorationsInPlace(compiled.stepWarnings);
 
-      // Kod z kolorowaniem składni + numery linii
+      if (elMobErrBadge) {
+        const errCnt = compiled.errors.length;
+        elMobErrBadge.style.display = errCnt > 0 ? '' : 'none';
+        elMobErrBadge.textContent = String(errCnt);
+      }
+
       if (elCodeOut) elCodeOut.innerHTML = S.highlightDuckyHtml(compiled.text);
       if (elLineNums) {
         const n = Math.max(1, compiled.lineCount);
@@ -923,7 +1327,6 @@
         elLineNums.textContent = arr.join('\n');
       }
 
-      // Statystyki
       if (elStatsBar) {
         const sec = (compiled.totalMs / 1000).toFixed(1);
         elStatsBar.innerHTML = `
@@ -933,7 +1336,6 @@
         `;
       }
 
-      // Audytor (błędy / ostrzeżenia / OK)
       if (elAuditList) {
         const items = [];
         compiled.errors.forEach((err) => {
@@ -943,12 +1345,16 @@
           items.push(`<div class="bu-audit-item is-warn">${S.escHtml(w)}</div>`);
         });
         if (items.length === 0 && compiled.lineCount > 0) {
-          items.push('<div class="bu-audit-item is-ok">Audyt OK — skrypt spełnia wymagania parsera Flipper Zero (UTF-8 bez BOM, LF).</div>');
+          items.push('<div class="bu-audit-item is-ok">Audyt OK — skrypt gotowy do pobrania lub wgrania po USB (UTF-8 bez BOM, LF).</div>');
         }
         elAuditList.innerHTML = items.join('');
       }
 
-      // Wizualizacja sprzętowa Flipper Zero (podwójna rozdzielczość HiDPI) + schemat połączenia
+      if (elBtnUsbUploadLbl) {
+        elBtnUsbUploadLbl.textContent = `Wgraj ${S.sanitizeFilename(state.filename)}.txt do /ext/badusb/`;
+      }
+
+      const usbConn = Boolean(USB && USB.isConnected());
       const visualInfo = {
         firmware: state.firmware,
         headerMode: state.header.mode,
@@ -962,6 +1368,7 @@
         totalMs: compiled.totalMs,
         errorCount: compiled.errors.length,
         warnCount: compiled.warnings.length,
+        usbConnected: usbConn,
         simRunning: simState.running,
         simLine: simState.line,
         simPct: simState.pct,
@@ -987,7 +1394,7 @@
     }
 
     // =======================================================================
-    // 7. SYMULATOR WYKONANIA NA EKRANIE FLIPPERA I WIRTUALNEJ KONSOLI
+    // 7. SYMULATOR WYKONANIA NA ŻYWO
     // =======================================================================
     function startSimulation() {
       stopSimulation();
@@ -1034,7 +1441,7 @@
 
           renderOutputs(false);
 
-          if (ev.stepId) {
+          if (ev.stepId && window.innerWidth > 900) {
             const card = elStepsList.querySelector(`[data-step-id="${ev.stepId}"]`);
             if (card) card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
           }
@@ -1066,7 +1473,224 @@
     }
 
     // =======================================================================
-    // 8. MODAL ZAPISANYCH SLOTÓW PROJEKTÓW
+    // 8. MODAL WEB SERIAL API (BEZPOŚREDNIE WGRYWANIE PO USB)
+    // =======================================================================
+    const usbLogLines = [];
+
+    function appendUsbLog(line) {
+      usbLogLines.push(line);
+      while (usbLogLines.length > 80) usbLogLines.shift();
+      if (elUsbLogOutput) {
+        elUsbLogOutput.textContent = usbLogLines.join('\n');
+        elUsbLogOutput.scrollTop = elUsbLogOutput.scrollHeight;
+      }
+    }
+
+    function updateUsbUi(st) {
+      const sup = USB ? USB.isSupported() : { ok: false, reason: 'Moduł badusb-serial.js nie został załadowany.' };
+      const isConn = Boolean(st && st.connected);
+      const isBusy = Boolean(st && st.busy);
+      const info = st && st.deviceInfo;
+
+      if (elUsbSupportWarn) {
+        if (!sup.ok) {
+          elUsbSupportWarn.style.display = '';
+          elUsbSupportWarn.textContent = sup.reason;
+        } else {
+          elUsbSupportWarn.style.display = 'none';
+        }
+      }
+
+      if (elBtnHudUsb) elBtnHudUsb.classList.toggle('is-connected', isConn);
+      if (elHudUsbLabel) elHudUsbLabel.textContent = isConn ? (info && info.name ? info.name : 'Flipper') : 'USB';
+
+      if (elUsbStatusDot) {
+        elUsbStatusDot.className = 'bu-usb-dot';
+        if (st && st.error) elUsbStatusDot.classList.add('is-err');
+        else if (isBusy) elUsbStatusDot.classList.add('is-busy');
+        else if (isConn) elUsbStatusDot.classList.add('is-connected');
+      }
+
+      if (elUsbConnBadge) {
+        elUsbConnBadge.textContent = isBusy
+          ? 'Trwa transmisja USB...'
+          : (isConn ? `Połączono: ${info ? info.name : 'Flipper Zero'}` : 'Rozłączono');
+      }
+
+      if (elUsbDeviceInfo) {
+        if (isConn && info) {
+          elUsbDeviceInfo.textContent = `Firmware: ${info.firmware}${info.version ? ' · ' + info.version : ''} · Katalog: /ext/badusb/`;
+        } else {
+          elUsbDeviceInfo.textContent = 'Podłącz Flipper Zero kablem USB-C i zamknij qFlipper przed połączeniem.';
+        }
+      }
+
+      if (elBtnUsbConnect) {
+        elBtnUsbConnect.style.display = isConn ? 'none' : '';
+        elBtnUsbConnect.disabled = !sup.ok || isBusy;
+      }
+      if (elBtnUsbDisconn) {
+        elBtnUsbDisconn.style.display = isConn ? '' : 'none';
+        elBtnUsbDisconn.disabled = isBusy;
+      }
+      if (elBtnUsbUpload) elBtnUsbUpload.disabled = !isConn || isBusy;
+      if (elBtnUsbListFiles) elBtnUsbListFiles.disabled = !isConn || isBusy;
+
+      if (!isConn && elUsbSdFilesList) {
+        elUsbSdFilesList.innerHTML = '<div class="bu-hint" style="text-align:center;padding:12px;">Połącz urządzenie, aby przeglądać, wczytywać do edytora lub usuwać skrypty z karty SD.</div>';
+      }
+
+      renderOutputs(false);
+    }
+
+    function renderUsbSdFiles(files) {
+      if (!elUsbSdFilesList) return;
+      if (!Array.isArray(files) || files.length === 0) {
+        elUsbSdFilesList.innerHTML = '<div class="bu-hint" style="text-align:center;padding:12px;">Katalog /ext/badusb/ na karcie SD jest pusty.</div>';
+        return;
+      }
+
+      elUsbSdFilesList.innerHTML = files.map((f) => `
+        <div class="bu-slot-row" data-sd-file="${S.escHtml(f.name)}">
+          <div class="bu-slot-meta">
+            <strong>${S.escHtml(f.name)}</strong>
+            <span>${S.escHtml(f.path)} · ${f.size} B</span>
+          </div>
+          <div class="bu-btn-row">
+            <button type="button" class="bu-btn bu-btn-xs bu-btn-accent" data-sd-act="load">Wczytaj</button>
+            <button type="button" class="bu-btn bu-btn-xs bu-btn-danger" data-sd-act="del">Usuń</button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    async function refreshUsbFilesList() {
+      if (!USB || !USB.isConnected()) return;
+      try {
+        const files = await USB.listBadUsbFiles();
+        renderUsbSdFiles(files);
+      } catch (err) {
+        showToast(err && err.message ? err.message : 'Błąd odczytu plików z karty SD.');
+      }
+    }
+
+    function openUsbModal() {
+      if (!elUsbModal) return;
+      updateUsbUi(USB ? {
+        connected: USB.isConnected(),
+        busy: USB.isBusy(),
+        deviceInfo: USB.getDeviceInfo()
+      } : {});
+      elUsbModal.classList.add('is-open');
+    }
+
+    function closeUsbModal() {
+      if (elUsbModal) elUsbModal.classList.remove('is-open');
+    }
+
+    function initUsbBridge() {
+      if (elBtnWebSerial) elBtnWebSerial.addEventListener('click', openUsbModal);
+      if (elBtnHudUsb) elBtnHudUsb.addEventListener('click', openUsbModal);
+      if (elBtnCloseUsb) elBtnCloseUsb.addEventListener('click', closeUsbModal);
+      if (elUsbModal) {
+        elUsbModal.addEventListener('click', (e) => {
+          if (e.target === elUsbModal) closeUsbModal();
+        });
+      }
+
+      if (!USB) return;
+
+      USB.onStatusChange((st) => updateUsbUi(st));
+      USB.onLog((line) => appendUsbLog(line));
+
+      if (elBtnUsbConnect) {
+        elBtnUsbConnect.addEventListener('click', async () => {
+          try {
+            await USB.connect();
+            showToast('Połączono z Flipper Zero po USB!');
+            await refreshUsbFilesList();
+          } catch (err) {
+            if (err && err.message) showToast(err.message);
+          }
+        });
+      }
+
+      if (elBtnUsbDisconn) {
+        elBtnUsbDisconn.addEventListener('click', async () => {
+          await USB.disconnect();
+          showToast('Rozłączono Flipper Zero.');
+        });
+      }
+
+      if (elBtnUsbListFiles) {
+        elBtnUsbListFiles.addEventListener('click', refreshUsbFilesList);
+      }
+
+      if (elBtnUsbUpload) {
+        elBtnUsbUpload.addEventListener('click', async () => {
+          const compiled = lastCompiled || S.compileScript(state);
+          if (compiled.errors.length > 0) {
+            showToast('Popraw błędy walidacji przed wgraniem na Flippera.');
+            return;
+          }
+          if (!compiled.text.trim()) {
+            showToast('Skrypt jest pusty.');
+            return;
+          }
+          try {
+            const res = await USB.uploadScript(state.filename, compiled.text);
+            showToast(`Wgrano ${res.name} (${res.bytes} B) do /ext/badusb/!`);
+            await refreshUsbFilesList();
+          } catch (err) {
+            showToast(err && err.message ? err.message : 'Błąd wgrywania skryptu.');
+          }
+        });
+      }
+
+      if (elUsbSdFilesList) {
+        elUsbSdFilesList.addEventListener('click', async (e) => {
+          const row = e.target.closest('[data-sd-file]');
+          const btn = e.target.closest('[data-sd-act]');
+          if (!row || !btn) return;
+          const fname = row.dataset.sdFile;
+          const act = btn.dataset.sdAct;
+
+          if (act === 'load') {
+            try {
+              const res = await USB.readScript(fname);
+              pushHistory(true);
+              stopSimulation();
+              const parsed = S.parseDuckyTxt(res.content, buildDefaultState().header);
+              if (parsed.detectedFw && D.FIRMWARES[parsed.detectedFw]) {
+                state.firmware = parsed.detectedFw;
+              }
+              state.filename = S.sanitizeFilename(res.name);
+              state.header = parsed.header;
+              state.steps = assignStepIds(parsed.steps);
+              persistState();
+              renderAll();
+              closeUsbModal();
+              setMobilePane('editor');
+              showToast(`Wczytano z Flippera: ${res.name} (${state.steps.length} kroków).`);
+            } catch (err) {
+              showToast(err && err.message ? err.message : 'Nie udało się wczytać pliku z SD.');
+            }
+          } else if (act === 'del') {
+            if (!window.confirm(`Usunąć plik ${fname} z karty SD Flipper Zero?`)) return;
+            try {
+              await USB.deleteScript(fname);
+              showToast(`Usunięto z SD: ${fname}`);
+              await refreshUsbFilesList();
+            } catch (err) {
+              showToast(err && err.message ? err.message : 'Nie udało się usunąć pliku z SD.');
+            }
+          }
+        });
+      }
+    }
+
+    // =======================================================================
+    // 9. MODAL ZAPISANYCH SLOTÓW PROJEKTÓW
     // =======================================================================
     function renderSlotsUi() {
       const slots = S.listSavedSlots();
@@ -1107,7 +1731,7 @@
     }
 
     // =======================================================================
-    // 9. INTEGRACJA Z SYSTEMEM MOTYWÓW MECEPY (../motywy.js)
+    // 10. INTEGRACJA Z SYSTEMEM MOTYWÓW MECEPY (../motywy.js)
     // =======================================================================
     function syncThemeControlsUi() {
       const disabled = localStorage.getItem(THEMES_DISABLED_KEY) === '1';
@@ -1124,16 +1748,10 @@
       const activeKey = document.documentElement.getAttribute('data-season');
       const api = window.MECEPY_THEMES;
       if (elSidebarTheme) {
-        if (disabled) {
-          elSidebarTheme.textContent = 'Wyłączony (Obsidian)';
-        } else if (activeKey && api && api.THEMES && api.THEMES[activeKey]) {
-          const t = api.THEMES[activeKey];
-          elSidebarTheme.textContent = t.menuPL || activeKey;
-        } else if (activeKey === 'mini-dzien') {
-          elSidebarTheme.textContent = 'Święto nietypowe (Auto)';
-        } else {
-          elSidebarTheme.textContent = 'Domyślny (Obsidian)';
-        }
+        if (disabled) elSidebarTheme.textContent = 'Wyłączony (Obsidian)';
+        else if (activeKey && api && api.THEMES && api.THEMES[activeKey]) elSidebarTheme.textContent = api.THEMES[activeKey].menuPL || activeKey;
+        else if (activeKey === 'mini-dzien') elSidebarTheme.textContent = 'Święto nietypowe (Auto)';
+        else elSidebarTheme.textContent = 'Domyślny (Obsidian)';
       }
 
       renderThemePickerList();
@@ -1143,7 +1761,7 @@
       if (!elPopThemeList) return;
       const api = window.MECEPY_THEMES;
       if (!api || !api.THEMES) {
-        elPopThemeList.innerHTML = '<div class="bu-hint" style="padding:6px;">Motywy ze strony głównej (../motywy.js) będą dostępne po publikacji na mecepy.github.io.</div>';
+        elPopThemeList.innerHTML = '<div class="bu-hint" style="padding:6px;">Motywy ze strony głównej (../motywy.js) działają automatycznie na domenie mecepy.github.io.</div>';
         return;
       }
 
@@ -1171,9 +1789,7 @@
             else localStorage.removeItem(THEMES_DISABLED_KEY);
           } catch (_e) {}
 
-          if (window.MECEPY_THEMES) {
-            if (!nextDisabled) window.MECEPY_THEMES.resetAuto();
-          }
+          if (window.MECEPY_THEMES && !nextDisabled) window.MECEPY_THEMES.resetAuto();
           syncThemeControlsUi();
           showToast(nextDisabled ? 'Wyłączono motyw sezonowy (tryb bazowy).' : 'Włączono motywy MECEPY.');
         });
@@ -1188,16 +1804,14 @@
         });
 
         document.addEventListener('click', (e) => {
-          if (elHudPopover.classList.contains('is-open') && !elHudPopover.contains(e.target) && e.target !== elBtnHudSettings) {
+          if (elHudPopover.classList.contains('is-open') && !elHudPopover.contains(e.target) && !elBtnHudSettings.contains(e.target)) {
             elHudPopover.classList.remove('is-open');
             elBtnHudSettings.setAttribute('aria-expanded', 'false');
           }
         });
       }
 
-      if (elPopThemeSearch) {
-        elPopThemeSearch.addEventListener('input', renderThemePickerList);
-      }
+      if (elPopThemeSearch) elPopThemeSearch.addEventListener('input', renderThemePickerList);
 
       if (elPopThemeList) {
         elPopThemeList.addEventListener('click', (e) => {
@@ -1233,13 +1847,24 @@
         });
       }
 
+      if (elBtnPopReplay) {
+        elBtnPopReplay.addEventListener('click', () => {
+          if (elHudPopover) elHudPopover.classList.remove('is-open');
+          if (window.BadUSBIntro && typeof window.BadUSBIntro.replay === 'function') {
+            window.BadUSBIntro.replay();
+          } else {
+            showToast('Moduł animacji startowej nie jest załadowany.');
+          }
+        });
+      }
+
       syncThemeControlsUi();
       window.addEventListener('load', syncThemeControlsUi);
       setTimeout(syncThemeControlsUi, 450);
     }
 
     // =======================================================================
-    // 10. PEŁNE RENDEROWANIE I OBSŁUGA ZDARZEŃ
+    // 11. GŁÓWNA PĘTLA RENDERU I OBSŁUGA ZDARZEŃ
     // =======================================================================
     function renderAll() {
       if (elInpFilename) elInpFilename.value = state.filename || 'payload';
@@ -1260,9 +1885,7 @@
         stopSimulation();
         state.firmware = btn.dataset.fw;
         const fw = D.FIRMWARES[state.firmware];
-        if (fw && state.header.mode === 'bt') {
-          state.header.btCmd = fw.btDefaultCmd || 'BT_ID';
-        }
+        if (fw && state.header.mode === 'bt') state.header.btCmd = fw.btDefaultCmd || 'BT_ID';
         persistState();
         renderAll();
       });
@@ -1276,7 +1899,7 @@
         persistState();
         renderTopControls();
         renderLibrary();
-        renderOutputs(false);
+        renderOutputs(true); // Odświeża presety OS w Smart Blocks
       });
     });
 
@@ -1329,6 +1952,16 @@
       });
     }
 
+    // Kategorie palety bloków
+    if (elPaletteCatTabs) {
+      elPaletteCatTabs.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-palcat]');
+        if (!btn) return;
+        activePalCat = btn.dataset.palcat;
+        renderPalette();
+      });
+    }
+
     // Zakładki Makra / Szablony i wyszukiwarka
     document.querySelectorAll('[data-libtab]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -1337,21 +1970,25 @@
       });
     });
 
-    if (elMacroSearch) {
-      elMacroSearch.addEventListener('input', renderLibrary);
-    }
+    if (elMacroSearch) elMacroSearch.addEventListener('input', renderLibrary);
 
-    // Dodawanie pojedynczego bloku z palety
+    // Dodawanie bloku z palety
     if (elPalette) {
       elPalette.addEventListener('click', (e) => {
         const btn = e.target.closest('[data-add-cmd]');
         if (!btn || btn.disabled) return;
         pushHistory(true);
         stopSimulation();
-        state.steps.push(makeStep(btn.dataset.addCmd));
+        const type = btn.dataset.addCmd;
+        const newStep = makeStep(type);
+        state.steps.push(newStep);
         persistState();
         renderOutputs(true);
-        if (elStepsList.lastElementChild) {
+
+        const def = D.COMMAND_MAP.get(type);
+        if (window.innerWidth <= 900) {
+          showToast(`Dodano: ${def ? def.label : type} (krok #${state.steps.length})`);
+        } else if (elStepsList.lastElementChild) {
           elStepsList.lastElementChild.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
         }
       });
@@ -1370,7 +2007,7 @@
           persistState();
           renderOutputs(true);
           showToast(`Dodano makro: ${macro.title}`);
-          if (elStepsList.lastElementChild) {
+          if (window.innerWidth > 900 && elStepsList.lastElementChild) {
             elStepsList.lastElementChild.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
           }
           return;
@@ -1385,18 +2022,20 @@
           }
           pushHistory(true);
           stopSimulation();
+          openSettingsIds.clear();
           state.os = tpl.os || state.os;
           state.filename = tpl.filename || 'payload';
           state.header = Object.assign(buildDefaultState().header, tpl.header || {});
           state.steps = tpl.steps.map((st) => makeStep(st.type, st));
           persistState();
           renderAll();
+          if (window.innerWidth <= 900) setMobilePane('editor');
           showToast(`Załadowano szablon: ${tpl.title}`);
         }
       });
     }
 
-    // Akcje wewnątrz edytora kroków (delegacja zdarzeń)
+    // Delegacja zdarzeń w edytorze kroków
     if (elStepsList) {
       elStepsList.addEventListener('click', (e) => {
         const card = e.target.closest('.bu-step-card');
@@ -1415,7 +2054,7 @@
           return;
         }
 
-        // Graficzny pad kierunkowy myszy
+        // Pad kierunkowy myszy
         const mPad = e.target.closest('[data-mpad]');
         if (mPad) {
           pushHistory(true);
@@ -1437,10 +2076,27 @@
         if (!actBtn || actBtn.disabled) return;
         const act = actBtn.dataset.act;
 
+        if (act === 'settings') {
+          if (openSettingsIds.has(step.id)) openSettingsIds.delete(step.id);
+          else openSettingsIds.add(step.id);
+          renderOutputs(true);
+          return;
+        }
+
+        if (act === 'reset-opts') {
+          pushHistory(true);
+          step.opts = D.normalizeStepOpts({});
+          persistState();
+          renderOutputs(true);
+          showToast('Zresetowano ustawienia tego kroku.');
+          return;
+        }
+
         pushHistory(true);
         stopSimulation();
 
         if (act === 'del') {
+          openSettingsIds.delete(step.id);
           state.steps.splice(idx, 1);
         } else if (act === 'up' && idx > 0) {
           [state.steps[idx - 1], state.steps[idx]] = [state.steps[idx], state.steps[idx - 1]];
@@ -1464,6 +2120,18 @@
         const step = state.steps[Number(card.dataset.idx)];
         if (!step) return;
 
+        // Edycja ustawień kafelka (opts)
+        const optKey = e.target.dataset.opt;
+        if (optKey) {
+          pushHistory(false);
+          step.opts = D.normalizeStepOpts(step.opts);
+          step.opts[optKey] = e.target.type === 'number' ? Number(e.target.value) : e.target.value;
+          step.opts = D.normalizeStepOpts(step.opts);
+          persistState();
+          renderOutputs(false);
+          return;
+        }
+
         const prop = e.target.dataset.prop;
         if (prop) {
           pushHistory(false);
@@ -1478,6 +2146,17 @@
         if (!card) return;
         const step = state.steps[Number(card.dataset.idx)];
         if (!step) return;
+
+        const optKey = e.target.dataset.opt;
+        if (optKey) {
+          pushHistory(true);
+          step.opts = D.normalizeStepOpts(step.opts);
+          step.opts[optKey] = e.target.type === 'number' ? Number(e.target.value) : e.target.value;
+          step.opts = D.normalizeStepOpts(step.opts);
+          persistState();
+          renderOutputs(false);
+          return;
+        }
 
         if (e.target.dataset.mod) {
           pushHistory(true);
@@ -1502,17 +2181,19 @@
         }
 
         if (e.target.dataset.propSel) {
+          const val = e.target.value;
+          if (!val) return;
           pushHistory(true);
           const targetProp = e.target.dataset.propSel;
-          step[targetProp] = e.target.value;
+          step[targetProp] = val;
           const mirrorInp = card.querySelector(`[data-prop="${targetProp}"]`);
-          if (mirrorInp) mirrorInp.value = e.target.value;
+          if (mirrorInp) mirrorInp.value = val;
           persistState();
           renderOutputs(false);
           return;
         }
 
-        if (e.target.dataset.prop === 'action') {
+        if (e.target.dataset.prop === 'action' && step.type === 'MOUSEACTION') {
           pushHistory(true);
           step.action = e.target.value;
           persistState();
@@ -1528,7 +2209,7 @@
         }
       });
 
-      // Drag & Drop wyłącznie przez uchwyt .bu-drag-handle
+      // Drag & Drop przez uchwyt .bu-drag-handle
       let dragIdx = null;
 
       elStepsList.addEventListener('pointerdown', (e) => {
@@ -1580,7 +2261,7 @@
       });
     }
 
-    // Przyciski paska edytora, symulatora i eksportu
+    // Pasek edytora, symulator i eksport
     if (elBtnUndo) elBtnUndo.addEventListener('click', doUndo);
     if (elBtnRedo) elBtnRedo.addEventListener('click', doRedo);
     if (elBtnSimPlay) elBtnSimPlay.addEventListener('click', startSimulation);
@@ -1592,6 +2273,7 @@
         if (!window.confirm('Wyczyścić wszystkie kroki? (Możesz cofnąć przez Ctrl+Z)')) return;
         pushHistory(true);
         stopSimulation();
+        openSettingsIds.clear();
         state.steps = [];
         persistState();
         renderOutputs(true);
@@ -1599,7 +2281,7 @@
       });
     }
 
-    // Import .txt lub .json
+    // Import .txt / .json
     const triggerFilePick = () => { if (elFileImport) elFileImport.click(); };
     if (elBtnImportTxt) elBtnImportTxt.addEventListener('click', triggerFilePick);
     if (elBtnPopImport) elBtnPopImport.addEventListener('click', () => {
@@ -1616,6 +2298,7 @@
           const content = String(reader.result || '');
           pushHistory(true);
           stopSimulation();
+          openSettingsIds.clear();
 
           if (/\.json$/i.test(file.name) || content.trim().startsWith('{')) {
             const parsed = S.parseProjectJson(content);
@@ -1651,7 +2334,6 @@
       });
     }
 
-    // Eksport .json i reset w menu ustawień
     if (elBtnPopExport) {
       elBtnPopExport.addEventListener('click', () => {
         const fname = S.downloadJsonFile(state, state.filename);
@@ -1665,6 +2347,7 @@
         if (!window.confirm('Przywrócić domyślny projekt startowy?')) return;
         pushHistory(true);
         stopSimulation();
+        openSettingsIds.clear();
         state = buildDefaultState();
         persistState();
         if (elHudPopover) elHudPopover.classList.remove('is-open');
@@ -1673,7 +2356,6 @@
       });
     }
 
-    // Kopiowanie i pobieranie .txt
     if (elBtnCopy) {
       elBtnCopy.addEventListener('click', async () => {
         const compiled = lastCompiled || S.compileScript(state);
@@ -1748,8 +2430,10 @@
           if (!slot || !slot.snapshot) return;
           pushHistory(true);
           stopSimulation();
+          openSettingsIds.clear();
           restoreFromSnapshot(JSON.stringify(slot.snapshot));
           closeProjectsModal();
+          setMobilePane('editor');
           showToast(`Wczytano projekt: ${slot.name}`);
         }
       });
@@ -1758,6 +2442,10 @@
     // Skróty klawiszowe (Ctrl+Z / Ctrl+Y / Esc)
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
+        if (elUsbModal && elUsbModal.classList.contains('is-open')) {
+          closeUsbModal();
+          return;
+        }
         if (elProjectsModal && elProjectsModal.classList.contains('is-open')) {
           closeProjectsModal();
           return;
@@ -1788,6 +2476,8 @@
 
     // Start
     initThemeBridge();
+    initUsbBridge();
+    setMobilePane(activeMobPane);
     renderAll();
   }
 
