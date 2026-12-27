@@ -1,7 +1,7 @@
 /* ==========================================================================
-   MECEPY BadUSB / BadKB Studio — Baza Danych, Komend, Makr i Szablonów
-   Plik: badusb-dane.js (Etap 3/5 — Zgodny ze specyfikacją Flipper Zero OFW,
-   Momentum BadKB oraz Unleashed BadKB; 0 emoji)
+   MECEPY BadUSB / BadKB Studio — Baza Danych, Smart Blocks, Makr i Szablonów
+   Plik: badusb-dane.js (Etap 4/9 v2.0 — 30 bloków: 12 inteligentnych narzędzi
+   + 18 komend DuckyScript/BadKB, profile OFW/Momentum/Unleashed, 0 emoji)
    Autor: Mecepy (https://mecepy.github.io/)
    Eksport globalny: window.BadUSBDane
    ========================================================================== */
@@ -22,7 +22,7 @@
       mouse: true,
       duckyLang: false,
       maxHoldKeys: 5,
-      hint: 'Oficjalny firmware Flipper Zero (1.x+): obsługuje USB (ID), Bluetooth (BLE_ID / BT_ID), STRING_DELAY, DEFAULT_STRING_DELAY, MEDIA, GLOBE, SYSRQ, HOLD (maks. 5 klawiszy) oraz akcje myszy. Uwaga: starsze wersje OFW (<1.0) wspierają wyłącznie USB.'
+      hint: 'Oficjalny firmware Flipper Zero (1.x+): obsługuje USB (ID), Bluetooth (BLE_ID / BT_ID), STRING_DELAY, DEFAULT_STRING_DELAY, MEDIA, GLOBE, SYSRQ, HOLD (maks. 5 klawiszy) oraz akcje myszy.'
     },
     momentum: {
       id: 'momentum',
@@ -33,8 +33,8 @@
       stringDelay: true,
       mouse: true,
       duckyLang: false,
-      hint: 'Momentum Firmware (silnik BadKB): pełna obsługa USB (ID) oraz Bluetooth (BT_ID / BLE_ID), myszy z przytrzymaniem przycisku, MEDIA, GLOBE, STRING_DELAY, HOLD/RELEASE i układu klawiatury wybieranego w menu BadKB.',
-      maxHoldKeys: 5
+      maxHoldKeys: 5,
+      hint: 'Momentum Firmware (silnik BadKB): pełna obsługa USB (ID) oraz Bluetooth (BT_ID / BLE_ID), myszy z przytrzymaniem przycisku, MEDIA, GLOBE, STRING_DELAY, HOLD/RELEASE oraz układu klawiatury w menu BadKB.'
     },
     unleashed: {
       id: 'unleashed',
@@ -46,12 +46,12 @@
       mouse: true,
       duckyLang: true,
       maxHoldKeys: 5,
-      hint: 'Unleashed Firmware (silnik BadKB): obsługuje pełen zestaw komend USB/Bluetooth, akcje myszy, MEDIA, STRING_DELAY oraz opcjonalną dyrektywę DUCKY_LANG do wymuszenia układu klawiatury.'
+      hint: 'Unleashed Firmware (silnik BadKB): obsługuje pełny zestaw komend USB/Bluetooth, akcje myszy, MEDIA, STRING_DELAY oraz opcjonalną dyrektywę DUCKY_LANG do wymuszenia układu klawiatury.'
     }
   });
 
   // =========================================================================
-  // 2. PRESETY URZĄDZEŃ USB (VID:PID) ORAZ BLUETOOTH (MAC + NAZWA)
+  // 2. PRESETY URZĄDZEŃ USB (VID:PID), BLUETOOTH (MAC) I UKŁADÓW JĘZYKOWYCH
   // =========================================================================
   const USB_PRESETS = Object.freeze([
     { label: 'Własne / Ręczne', vidPid: '', desc: '' },
@@ -87,16 +87,13 @@
   ]);
 
   // =========================================================================
-  // 3. KLAWISZE SPECJALNE, MULTIMEDIA I SYSRQ (ZGODNE Z FLIPPER DEVELOPER DOCS)
+  // 3. KLAWISZE SPECJALNE, MULTIMEDIA, SMART PRESETY I POLSKIE ZNAKI
   // =========================================================================
   const SPECIAL_KEYS = Object.freeze([
-    // Najpopularniejsze litery do skrótów
     'r', 't', 'c', 'v', 'x', 'a', 's', 'z', 'y', 'l', 'd', 'e', 'f', 'w', 'q', 'n', 'p', 'k',
-    // Klawisze sterujące
     'ENTER', 'SPACE', 'TAB', 'ESC', 'BACKSPACE', 'DELETE', 'INSERT',
     'UP', 'DOWN', 'LEFT', 'RIGHT', 'HOME', 'END', 'PAGEUP', 'PAGEDOWN',
     'PRINTSCREEN', 'SCROLLLOCK', 'PAUSE', 'CAPSLOCK', 'NUMLOCK', 'MENU',
-    // Funkcyjne F1–F12
     'F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F8', 'F9', 'F10', 'F11', 'F12'
   ]);
 
@@ -131,7 +128,7 @@
     { key: 'f',     label: 'GLOBE f — Pełny ekran aplikacji (macOS)' },
     { key: 'q',     label: 'GLOBE q — Szybka notatka' },
     { key: 'a',     label: 'GLOBE a — Dock (macOS)' },
-    { key: 'e',     label: 'GLOBE e — Selektor znaków / Emoji' },
+    { key: 'e',     label: 'GLOBE e — Selektor znaków' },
     { key: 'SPACE', label: 'GLOBE SPACE — Zmiana języka klawiatury' }
   ]);
 
@@ -155,38 +152,166 @@
     { key: 'k', label: 'SYSRQ k — Zabij procesy na bieżącym TTY' }
   ]);
 
+  // Podpowiedzi dla Smart Blocks
+  const SMART_APP_PRESETS = Object.freeze({
+    windows: [
+      { value: 'notepad', label: 'Notatnik (notepad)' },
+      { value: 'calc', label: 'Kalkulator (calc)' },
+      { value: 'mspaint', label: 'Paint (mspaint)' },
+      { value: 'powershell', label: 'PowerShell' },
+      { value: 'cmd', label: 'Wiersz poleceń (cmd)' },
+      { value: 'wt', label: 'Windows Terminal (wt)' },
+      { value: 'explorer', label: 'Eksplorator plików' },
+      { value: 'taskmgr', label: 'Menedżer zadań (taskmgr)' },
+      { value: 'ms-settings:', label: 'Ustawienia Windows' },
+      { value: 'code', label: 'Visual Studio Code (code)' }
+    ],
+    macos: [
+      { value: 'Terminal', label: 'Terminal' },
+      { value: 'Safari', label: 'Safari' },
+      { value: 'TextEdit', label: 'TextEdit' },
+      { value: 'Calculator', label: 'Kalkulator' },
+      { value: 'Finder', label: 'Finder' },
+      { value: 'Visual Studio Code', label: 'Visual Studio Code' }
+    ],
+    linux: [
+      { value: 'gnome-terminal', label: 'GNOME Terminal' },
+      { value: 'firefox', label: 'Firefox' },
+      { value: 'nautilus', label: 'Pliki (Nautilus)' },
+      { value: 'code', label: 'Visual Studio Code' },
+      { value: 'gedit', label: 'Edytor tekstu (gedit)' }
+    ]
+  });
+
+  const SMART_FOLDER_PRESETS = Object.freeze({
+    windows: [
+      { value: '%USERPROFILE%\\Desktop', label: 'Pulpit (%USERPROFILE%\\Desktop)' },
+      { value: '%USERPROFILE%\\Downloads', label: 'Pobrane (%USERPROFILE%\\Downloads)' },
+      { value: '%USERPROFILE%\\Documents', label: 'Dokumenty (%USERPROFILE%\\Documents)' },
+      { value: '%APPDATA%', label: 'AppData Roaming (%APPDATA%)' },
+      { value: '%TEMP%', label: 'Folder tymczasowy (%TEMP%)' },
+      { value: 'C:\\', label: 'Dysk C:\\' }
+    ],
+    macos: [
+      { value: '~/Desktop', label: 'Biurko (~/Desktop)' },
+      { value: '~/Downloads', label: 'Pobrane (~/Downloads)' },
+      { value: '~/Documents', label: 'Dokumenty (~/Documents)' },
+      { value: '/Applications', label: 'Aplikacje (/Applications)' }
+    ],
+    linux: [
+      { value: '~/Desktop', label: 'Pulpit (~/Desktop)' },
+      { value: '~/Downloads', label: 'Pobrane (~/Downloads)' },
+      { value: '~/Documents', label: 'Dokumenty (~/Documents)' },
+      { value: '/tmp', label: 'Tymczasowy (/tmp)' }
+    ]
+  });
+
+  const SMART_SYSTEM_ACTIONS = Object.freeze([
+    { code: 'lock',       label: 'Zablokuj ekran sesji' },
+    { code: 'desktop',    label: 'Pokaż pulpit (zminimalizuj okna)' },
+    { code: 'screenshot', label: 'Zrób zrzut ekranu' },
+    { code: 'mute',       label: 'Wycisz / włącz dźwięk (MEDIA MUTE)' },
+    { code: 'vol_up',     label: 'Podgłośnij o 5 kroków' },
+    { code: 'vol_down',   label: 'Ścisz o 5 kroków' },
+    { code: 'taskmgr',    label: 'Otwórz Menedżer zadań / Monitor aktywności' },
+    { code: 'sleep',      label: 'Uśpij komputer (POWER)' }
+  ]);
+
+  const SMART_WINDOW_ACTIONS = Object.freeze([
+    { code: 'close',      label: 'Zamknij aktywne okno (Alt+F4 / Cmd+Q)' },
+    { code: 'maximize',   label: 'Maksymalizuj okno' },
+    { code: 'minimize',   label: 'Minimalizuj okno' },
+    { code: 'snap_left',  label: 'Przypnij okno do lewej krawędzi' },
+    { code: 'snap_right', label: 'Przypnij okno do prawej krawędzi' },
+    { code: 'switch',     label: 'Przełącz na poprzednie okno (Alt+Tab / Cmd+Tab)' },
+    { code: 'new_tab',    label: 'Nowa karta w przeglądarce (Ctrl/Cmd+T)' },
+    { code: 'close_tab',  label: 'Zamknij kartę (Ctrl/Cmd+W)' },
+    { code: 'fullscreen', label: 'Pełny ekran (F11 / Ctrl+Cmd+F)' }
+  ]);
+
+  const SMART_DIAG_MODES = Object.freeze([
+    { code: 'basic',     label: 'Podstawowy: host, użytkownik, system i CPU' },
+    { code: 'network',   label: 'Sieć: adresy IP, brama, DNS i ping' },
+    { code: 'storage',   label: 'Dyski: wolne miejsce i partycje' },
+    { code: 'processes', label: 'Procesy: TOP 10 użycia CPU / RAM' }
+  ]);
+
   const PL_TO_ASCII = Object.freeze({
     'ą': 'a', 'ć': 'c', 'ę': 'e', 'ł': 'l', 'ń': 'n', 'ó': 'o', 'ś': 's', 'ź': 'z', 'ż': 'z',
     'Ą': 'A', 'Ć': 'C', 'Ę': 'E', 'Ł': 'L', 'Ń': 'N', 'Ó': 'O', 'Ś': 'S', 'Ź': 'Z', 'Ż': 'Z'
   });
 
   // =========================================================================
-  // 4. KATALOG WSZYSTKICH BLOKÓW AKCJI (17 TYPÓW)
+  // 4. KATALOG 30 TYPÓW BLOKÓW (4 KATEGORIE: smart, basic, hid, flow)
   // =========================================================================
   const COMMAND_DEFS = Object.freeze([
-    { type: 'DELAY',                label: 'Opóźnienie',     code: 'DELAY',         badge: 'b-time',  icon: 'delay',     badkb: false },
-    { type: 'STRINGLN',             label: 'Tekst + Enter',  code: 'STRINGLN',      badge: 'b-text',  icon: 'textEnter', badkb: false },
-    { type: 'STRING',               label: 'Wpisz tekst',    code: 'STRING',        badge: 'b-text',  icon: 'text',      badkb: false },
-    { type: 'STRING_DELAY',         label: 'Wolny tekst',    code: 'STRING_DELAY',  badge: 'b-text',  icon: 'slowText',  badkb: false },
-    { type: 'HOTKEY',               label: 'Skrót klaw.',    code: 'HOTKEY',        badge: 'b-key',   icon: 'keyboard',  badkb: false },
-    { type: 'ENTER',                label: 'Klawisz Enter',  code: 'ENTER',         badge: 'b-key',   icon: 'enter',     badkb: false },
-    { type: 'DEFAULT_DELAY',        label: 'Stałe opóźn.',   code: 'DEFAULT_DELAY', badge: 'b-time',  icon: 'clock',     badkb: false },
-    { type: 'DEFAULT_STRING_DELAY', label: 'Tempo pisania',  code: 'DEF_STR_DELAY', badge: 'b-time',  icon: 'slowText',  badkb: false },
-    { type: 'MEDIA',                label: 'Multimedia',     code: 'MEDIA',         badge: 'b-key',   icon: 'media',     badkb: false },
-    { type: 'MOUSEMOVE',            label: 'Ruch myszy',     code: 'MOUSEMOVE',     badge: 'b-mouse', icon: 'mouse',     badkb: true  },
-    { type: 'MOUSEACTION',          label: 'Klik / Scroll',  code: 'MOUSE',         badge: 'b-mouse', icon: 'click',     badkb: true  },
-    { type: 'HOLD_RELEASE',         label: 'Przytrzymaj',    code: 'HOLD/RELEASE',  badge: 'b-key',   icon: 'hold',      badkb: false },
-    { type: 'REPEAT',               label: 'Powtórz krok',   code: 'REPEAT',        badge: 'b-flow',  icon: 'repeat',    badkb: false },
-    { type: 'WAIT_FOR_BUTTON_PRESS',label: 'Czekaj na OK',   code: 'WAIT_BUTTON',   badge: 'b-flow',  icon: 'pause',     badkb: false },
-    { type: 'ALTCHAR',              label: 'Kod Alt+Num',    code: 'ALTCHAR',       badge: 'b-text',  icon: 'altcode',   badkb: false },
-    { type: 'GLOBE',                label: 'Mac Globe/Fn',   code: 'GLOBE',         badge: 'b-key',   icon: 'macos',     badkb: false },
-    { type: 'SYSRQ',                label: 'Linux SysRq',    code: 'SYSRQ',         badge: 'b-key',   icon: 'linux',     badkb: false },
-    { type: 'REM',                  label: 'Komentarz',      code: 'REM',           badge: 'b-rem',   icon: 'comment',   badkb: false }
+    // --- KATEGORIA 1: INTELIGENTNE NARZĘDZIA (12 SMART BLOCKS) ---
+    { type: 'SMART_RUN_APP',     cat: 'smart', smart: true,  label: 'Uruchom program',  sub: 'Nazwa / ścieżka .exe',  code: 'RUN APP',      badge: 'b-smart', icon: 'app',       badkb: false },
+    { type: 'SMART_OPEN_FOLDER', cat: 'smart', smart: true,  label: 'Otwórz folder',    sub: 'Eksplorator / Finder',  code: 'FOLDER',       badge: 'b-smart', icon: 'folder',    badkb: false },
+    { type: 'SMART_OPEN_URL',    cat: 'smart', smart: true,  label: 'Otwórz stronę',    sub: 'Adres URL / Incognito', code: 'OPEN URL',     badge: 'b-smart', icon: 'globe',     badkb: false },
+    { type: 'SMART_SHELL_CMD',   cat: 'smart', smart: true,  label: 'Polecenie konsoli',sub: 'PS / CMD / Terminal',   code: 'CONSOLE',      badge: 'b-smart', icon: 'terminal',  badkb: false },
+    { type: 'SMART_CREATE_FILE', cat: 'smart', smart: true,  label: 'Utwórz plik',      sub: 'Zapis tekstu na dysk',  code: 'WRITE FILE',   badge: 'b-smart', icon: 'filePlus',  badkb: false },
+    { type: 'SMART_CLIPBOARD',   cat: 'smart', smart: true,  label: 'Schowek + Wklej',  sub: 'Szybkie wklejanie',     code: 'CLIPBOARD',    badge: 'b-smart', icon: 'clipboard', badkb: false },
+    { type: 'SMART_POPUP',       cat: 'smart', smart: true,  label: 'Okno komunikatu',  sub: 'Popup z tytułem',       code: 'POPUP',        badge: 'b-smart', icon: 'popup',     badkb: false },
+    { type: 'SMART_DOWNLOAD',    cat: 'smart', smart: true,  label: 'Pobierz plik',     sub: 'Zapis z adresu URL',    code: 'DOWNLOAD',     badge: 'b-smart', icon: 'cloudDown', badkb: false },
+    { type: 'SMART_SYSTEM',      cat: 'smart', smart: true,  label: 'Akcja systemu',    sub: 'Blokada, zrzut, audio', code: 'SYSTEM',       badge: 'b-smart', icon: 'power',     badkb: false },
+    { type: 'SMART_WINDOW',      cat: 'smart', smart: true,  label: 'Steruj oknem',     sub: 'Zamknij, przypnij, tab',code: 'WINDOW',       badge: 'b-smart', icon: 'window',    badkb: false },
+    { type: 'SMART_AUTO_LOGIN',  cat: 'smart', smart: true,  label: 'Auto-formularz',   sub: 'Pole 1 + TAB + Pole 2', code: 'AUTO-FILL',    badge: 'b-smart', icon: 'keyLogin',  badkb: false },
+    { type: 'SMART_NET_DIAG',    cat: 'smart', smart: true,  label: 'Diagnostyka PC',   sub: 'Sieć, dyski, raport',   code: 'DIAGNOSTICS',  badge: 'b-smart', icon: 'activity',  badkb: false },
+
+    // --- KATEGORIA 2: TEKST I KLAWIATURA (9 PODSTAWOWYCH) ---
+    { type: 'STRINGLN',          cat: 'basic', smart: false, label: 'Tekst + Enter',    sub: 'STRINGLN',              code: 'STRINGLN',     badge: 'b-text',  icon: 'textEnter', badkb: false },
+    { type: 'STRING',            cat: 'basic', smart: false, label: 'Wpisz tekst',      sub: 'STRING (bez Enter)',    code: 'STRING',       badge: 'b-text',  icon: 'text',      badkb: false },
+    { type: 'STRING_DELAY',      cat: 'basic', smart: false, label: 'Wolny tekst',      sub: 'STRING_DELAY ms',       code: 'STRING_DELAY', badge: 'b-text',  icon: 'slowText',  badkb: false },
+    { type: 'HOTKEY',            cat: 'basic', smart: false, label: 'Skrót klaw.',      sub: 'CTRL / ALT / GUI',      code: 'HOTKEY',       badge: 'b-key',   icon: 'keyboard',  badkb: false },
+    { type: 'ENTER',             cat: 'basic', smart: false, label: 'Klawisz Enter',    sub: 'Pojedynczy ENTER',      code: 'ENTER',        badge: 'b-key',   icon: 'enter',     badkb: false },
+    { type: 'HOLD_RELEASE',      cat: 'basic', smart: false, label: 'Przytrzymaj',      sub: 'HOLD / RELEASE',        code: 'HOLD/RELEASE', badge: 'b-key',   icon: 'hold',      badkb: false },
+    { type: 'ALTCHAR',           cat: 'basic', smart: false, label: 'Kod Alt+Num',      sub: 'Znak specjalny Win',    code: 'ALTCHAR',      badge: 'b-text',  icon: 'altcode',   badkb: false },
+    { type: 'GLOBE',             cat: 'basic', smart: false, label: 'Mac Globe / Fn',   sub: 'Skróty macOS/iPadOS',   code: 'GLOBE',        badge: 'b-key',   icon: 'macos',     badkb: false },
+    { type: 'SYSRQ',             cat: 'basic', smart: false, label: 'Linux SysRq',      sub: 'Magic SysRq',           code: 'SYSRQ',        badge: 'b-key',   icon: 'linux',     badkb: false },
+
+    // --- KATEGORIA 3: MYSZ I MULTIMEDIA (3 HID) ---
+    { type: 'MOUSEMOVE',         cat: 'hid',   smart: false, label: 'Ruch myszy',       sub: 'Pad kierunkowy X/Y',    code: 'MOUSEMOVE',    badge: 'b-mouse', icon: 'mouse',     badkb: true  },
+    { type: 'MOUSEACTION',       cat: 'hid',   smart: false, label: 'Klik / Scroll',    sub: 'Lewy, prawy, kółko',    code: 'MOUSE',        badge: 'b-mouse', icon: 'click',     badkb: true  },
+    { type: 'MEDIA',             cat: 'hid',   smart: false, label: 'Multimedia',       sub: 'Głośność, pauza, ekran',code: 'MEDIA',        badge: 'b-key',   icon: 'media',     badkb: false },
+
+    // --- KATEGORIA 4: CZAS I STEROWANIE (6 FLOW) ---
+    { type: 'DELAY',             cat: 'flow',  smart: false, label: 'Opóźnienie',       sub: 'Pauza w milisekundach', code: 'DELAY',        badge: 'b-time',  icon: 'delay',     badkb: false },
+    { type: 'DEFAULT_DELAY',     cat: 'flow',  smart: false, label: 'Stałe opóźn.',     sub: 'Po każdej komendzie',   code: 'DEFAULT_DELAY',badge: 'b-time',  icon: 'clock',     badkb: false },
+    { type: 'DEFAULT_STRING_DELAY', cat: 'flow', smart: false, label: 'Tempo pisania',  sub: 'Pauza między znakami',  code: 'DEF_STR_DELAY',badge: 'b-time',  icon: 'slowText',  badkb: false },
+    { type: 'REPEAT',            cat: 'flow',  smart: false, label: 'Powtórz krok',     sub: 'REPEAT poprzedni',      code: 'REPEAT',       badge: 'b-flow',  icon: 'repeat',    badkb: false },
+    { type: 'WAIT_FOR_BUTTON_PRESS', cat: 'flow', smart: false, label: 'Czekaj na OK',  sub: 'Pauza na przycisk',     code: 'WAIT_BUTTON',  badge: 'b-flow',  icon: 'pause',     badkb: false },
+    { type: 'REM',               cat: 'flow',  smart: false, label: 'Komentarz',        sub: 'Notatka w kodzie',      code: 'REM',          badge: 'b-rem',   icon: 'comment',   badkb: false }
   ]);
 
   const COMMAND_MAP = new Map(COMMAND_DEFS.map((c) => [c.type, c]));
 
+  // Domyślne ustawienia indywidualne (dla każdego kafelka)
+  const DEFAULT_STEP_OPTS = Object.freeze({
+    repeat: 1,          // 1..99 (powtórzenie tego jednego kroku)
+    delayBefore: 0,     // dodatkowe DELAY przed tym krokiem (ms)
+    delayAfter: 0,      // dodatkowe DELAY po tym kroku (ms)
+    charDelay: 0,       // indywidualne STRING_DELAY (ms, 0 = domyślne)
+    plMode: 'inherit',  // 'inherit' | 'ascii' | 'altstring' | 'raw'
+    note: ''            // własny komentarz REM dodawany nad tym krokiem
+  });
+
   const STEP_DEFAULTS = Object.freeze({
+    // Smart Blocks
+    SMART_RUN_APP:     { app: 'notepad', args: '', asAdmin: false, waitMs: 800 },
+    SMART_OPEN_FOLDER: { path: '%USERPROFILE%\\Desktop', waitMs: 700 },
+    SMART_OPEN_URL:    { url: 'https://mecepy.github.io/', browser: 'default', incognito: false, waitMs: 700 },
+    SMART_SHELL_CMD:   { shell: 'powershell', command: 'hostname; Get-Date', asAdmin: false, keepOpen: true, minimized: false, waitMs: 900 },
+    SMART_CREATE_FILE: { path: '%USERPROFILE%\\Desktop\\notatka.txt', content: 'Utworzono przez Flipper Zero\nMECEPY BadUSB Studio', openAfter: true, waitMs: 600 },
+    SMART_CLIPBOARD:   { text: 'Tekst wklejony ze schowka przez Flipper Zero', pasteNow: true, pressEnter: false },
+    SMART_POPUP:       { title: 'MECEPY BadUSB', message: 'Test zakonczenia skryptu Flipper Zero!', iconType: 'info' },
+    SMART_DOWNLOAD:    { url: 'https://example.com/plik.txt', dest: '%USERPROFILE%\\Downloads\\plik.txt', openAfter: false, waitMs: 1200 },
+    SMART_SYSTEM:      { action: 'lock' },
+    SMART_WINDOW:      { action: 'minimize' },
+    SMART_AUTO_LOGIN:  { field1: 'uzytkownik@example.com', field2: 'MojeHaslo123', tabCount: 1, pressEnter: true, stepDelay: 150 },
+    SMART_NET_DIAG:    { mode: 'network', saveToFile: false },
+
+    // Podstawowe
     DELAY:                { ms: 500 },
     DEFAULT_DELAY:        { ms: 50 },
     DEFAULT_STRING_DELAY: { ms: 25 },
@@ -207,14 +332,29 @@
     REM:                  { text: 'Notatka / opis sekcji' }
   });
 
+  function normalizeStepOpts(rawOpts) {
+    const src = rawOpts && typeof rawOpts === 'object' ? rawOpts : {};
+    const pl = ['inherit', 'ascii', 'altstring', 'raw'].includes(src.plMode) ? src.plMode : 'inherit';
+    return {
+      repeat: Math.max(1, Math.min(99, parseInt(src.repeat, 10) || 1)),
+      delayBefore: Math.max(0, Math.min(60000, parseInt(src.delayBefore, 10) || 0)),
+      delayAfter: Math.max(0, Math.min(60000, parseInt(src.delayAfter, 10) || 0)),
+      charDelay: Math.max(0, Math.min(5000, parseInt(src.charDelay, 10) || 0)),
+      plMode: pl,
+      note: String(src.note || '')
+    };
+  }
+
   function createStepData(type, overrides = {}) {
     const base = STEP_DEFAULTS[type] || {};
     const cloned = JSON.parse(JSON.stringify(base));
-    return Object.assign({ type, enabled: true }, cloned, overrides);
+    const merged = Object.assign({ type, enabled: true }, cloned, overrides);
+    merged.opts = normalizeStepOpts(overrides.opts);
+    return merged;
   }
 
   // =========================================================================
-  // 5. GOTOWE WIELOLINIOWE MAKRA (DOPASOWANE DO WINDOWS / MACOS / LINUX)
+  // 5. GOTOWE MAKRA (DOPASOWANE DO WINDOWS / MACOS / LINUX)
   // =========================================================================
   const OS_MACROS = Object.freeze({
     windows: [
@@ -231,106 +371,58 @@
       {
         id: 'win_ps',
         title: 'Otwórz Windows PowerShell',
-        desc: 'Win+R -> powershell -> Enter + 1000 ms na inicjalizację okna.',
+        desc: 'Win+R -> powershell -> Enter + 1000 ms na start powłoki.',
         steps: [
-          { type: 'REM', text: 'Uruchomienie Windows PowerShell' },
-          { type: 'HOTKEY', mods: ['GUI'], key: 'r' },
-          { type: 'DELAY', ms: 600 },
-          { type: 'STRINGLN', text: 'powershell' },
-          { type: 'DELAY', ms: 1000 }
+          { type: 'SMART_RUN_APP', app: 'powershell', args: '', asAdmin: false, waitMs: 1000 }
         ]
       },
       {
         id: 'win_ps_admin',
-        title: 'Otwórz PowerShell (Administrator + UAC)',
-        desc: 'Win+R -> powershell -> Ctrl+Shift+Enter + potwierdzenie okna UAC.',
+        title: 'PowerShell jako Administrator (UAC)',
+        desc: 'Uruchamia PowerShell z podniesionymi uprawnieniami i potwierdza UAC.',
         steps: [
-          { type: 'REM', text: 'PowerShell jako Administrator (z potwierdzeniem UAC)' },
-          { type: 'HOTKEY', mods: ['GUI'], key: 'r' },
-          { type: 'DELAY', ms: 600 },
-          { type: 'STRING', text: 'powershell' },
-          { type: 'DELAY', ms: 200 },
-          { type: 'HOTKEY', mods: ['CTRL', 'SHIFT'], key: 'ENTER' },
-          { type: 'DELAY', ms: 1300 },
-          { type: 'HOTKEY', mods: [], key: 'LEFT' },
-          { type: 'DELAY', ms: 250 },
-          { type: 'ENTER' },
-          { type: 'DELAY', ms: 1100 }
-        ]
-      },
-      {
-        id: 'win_cmd',
-        title: 'Otwórz Wiersz polecenia (CMD)',
-        desc: 'Win+R -> cmd -> Enter + DELAY 800 ms.',
-        steps: [
-          { type: 'REM', text: 'Uruchomienie Wiersza polecen (CMD)' },
-          { type: 'HOTKEY', mods: ['GUI'], key: 'r' },
-          { type: 'DELAY', ms: 600 },
-          { type: 'STRINGLN', text: 'cmd' },
-          { type: 'DELAY', ms: 800 }
+          { type: 'SMART_RUN_APP', app: 'powershell', args: '', asAdmin: true, waitMs: 1100 }
         ]
       },
       {
         id: 'win_notepad_test',
         title: 'Szybki test w Notatniku',
-        desc: 'Bezpieczny test działania Flippera bez modyfikowania systemu.',
+        desc: 'Uruchamia Notatnik i wpisuje testową wiadomość.',
         steps: [
-          { type: 'REM', text: 'Test wpisywania w Notatniku' },
-          { type: 'HOTKEY', mods: ['GUI'], key: 'r' },
-          { type: 'DELAY', ms: 600 },
-          { type: 'STRINGLN', text: 'notepad' },
-          { type: 'DELAY', ms: 900 },
+          { type: 'SMART_RUN_APP', app: 'notepad', args: '', asAdmin: false, waitMs: 900 },
           { type: 'STRINGLN', text: 'Czesc! Test Flipper Zero BadUSB / BadKB dziala poprawnie.' }
         ]
       },
       {
-        id: 'win_open_url',
-        title: 'Otwórz stronę WWW w przeglądarce',
-        desc: 'Otwiera wybrany adres URL w domyślnej przeglądarce Windows.',
+        id: 'win_open_downloads',
+        title: 'Otwórz folder Pobrane',
+        desc: 'Otwiera Eksplorator bezpośrednio w folderze Pobrane.',
         steps: [
-          { type: 'REM', text: 'Otwarcie strony internetowej' },
-          { type: 'HOTKEY', mods: ['GUI'], key: 'r' },
-          { type: 'DELAY', ms: 600 },
-          { type: 'STRINGLN', text: 'https://mecepy.github.io/' },
-          { type: 'DELAY', ms: 500 }
+          { type: 'SMART_OPEN_FOLDER', path: '%USERPROFILE%\\Downloads', waitMs: 700 }
         ]
       },
       {
-        id: 'win_sysinfo',
-        title: 'Diagnostyka sieci i systemu (CMD)',
-        desc: 'Otwiera CMD i wyświetla ipconfig oraz podstawowe dane komputera.',
+        id: 'win_popup_ok',
+        title: 'Wyświetl komunikat (Popup)',
+        desc: 'Pokazuje okno informacyjne Windows z własną treścią.',
         steps: [
-          { type: 'REM', text: 'Szybki podglad diagnostyki systemu i sieci' },
-          { type: 'HOTKEY', mods: ['GUI'], key: 'r' },
-          { type: 'DELAY', ms: 600 },
-          { type: 'STRINGLN', text: 'cmd' },
-          { type: 'DELAY', ms: 800 },
-          { type: 'STRINGLN', text: 'hostname && whoami && ipconfig /all | findstr /i "IPv4 Brama Gateway"' }
+          { type: 'SMART_POPUP', title: 'Flipper Zero', message: 'Skrypt wykonany pomyslnie!', iconType: 'info' }
+        ]
+      },
+      {
+        id: 'win_diag_net',
+        title: 'Diagnostyka sieci (IP, brama, DNS)',
+        desc: 'Otwiera konsolę i wyświetla kompletny podgląd sieci.',
+        steps: [
+          { type: 'SMART_NET_DIAG', mode: 'network', saveToFile: false }
         ]
       },
       {
         id: 'win_lock',
         title: 'Zablokuj komputer (Win + L)',
-        desc: 'Natychmiastowe zablokowanie ekranu sesji Windows.',
+        desc: 'Natychmiastowe zablokowanie sesji Windows.',
         steps: [
-          { type: 'REM', text: 'Blokada ekranu Windows' },
-          { type: 'HOTKEY', mods: ['GUI'], key: 'l' }
-        ]
-      },
-      {
-        id: 'win_minimize_all',
-        title: 'Pokaż pulpit (Win + D)',
-        desc: 'Minimalizuje wszystkie otwarte okna.',
-        steps: [
-          { type: 'HOTKEY', mods: ['GUI'], key: 'd' }
-        ]
-      },
-      {
-        id: 'win_mute',
-        title: 'Wycisz dźwięk (MEDIA MUTE)',
-        desc: 'Wysyła sprzętowy kod multimedialny wyciszenia głośników.',
-        steps: [
-          { type: 'MEDIA', mediaKey: 'MUTE' }
+          { type: 'SMART_SYSTEM', action: 'lock' }
         ]
       }
     ],
@@ -341,7 +433,6 @@
         title: 'Otwórz Spotlight (Cmd + Space)',
         desc: 'Wywołuje wyszukiwarkę Spotlight + DELAY 500 ms.',
         steps: [
-          { type: 'REM', text: 'Otwarcie Spotlight (macOS)' },
           { type: 'HOTKEY', mods: ['GUI'], key: 'SPACE' },
           { type: 'DELAY', ms: 500 }
         ]
@@ -349,37 +440,33 @@
       {
         id: 'mac_terminal',
         title: 'Otwórz Terminal (macOS)',
-        desc: 'Spotlight -> Terminal -> Enter + 1000 ms na uruchomienie.',
+        desc: 'Uruchamia Terminal przez Spotlight z bezpieczną pauzą.',
         steps: [
-          { type: 'REM', text: 'Uruchomienie Terminala na macOS' },
-          { type: 'HOTKEY', mods: ['GUI'], key: 'SPACE' },
-          { type: 'DELAY', ms: 500 },
-          { type: 'STRINGLN', text: 'Terminal' },
-          { type: 'DELAY', ms: 1000 }
+          { type: 'SMART_RUN_APP', app: 'Terminal', args: '', asAdmin: false, waitMs: 1000 }
         ]
       },
       {
-        id: 'mac_sysinfo',
-        title: 'Raport systemu (sw_vers + uname)',
-        desc: 'Otwiera Terminal i wypisuje wersję macOS, architekturę i IP.',
+        id: 'mac_downloads',
+        title: 'Otwórz folder Pobrane w Finderze',
+        desc: 'Otwiera ~/Downloads przez Terminal/open.',
         steps: [
-          { type: 'HOTKEY', mods: ['GUI'], key: 'SPACE' },
-          { type: 'DELAY', ms: 500 },
-          { type: 'STRINGLN', text: 'Terminal' },
-          { type: 'DELAY', ms: 1000 },
-          { type: 'STRINGLN', text: 'sw_vers && uname -m && ipconfig getifaddr en0' }
+          { type: 'SMART_OPEN_FOLDER', path: '~/Downloads', waitMs: 700 }
         ]
       },
       {
-        id: 'mac_url',
-        title: 'Otwórz stronę WWW (open URL)',
-        desc: 'Uruchamia domyślną przeglądarkę z podanym adresem.',
+        id: 'mac_popup',
+        title: 'Okno komunikatu macOS (osascript)',
+        desc: 'Wyświetla natywne okno dialogowe macOS.',
         steps: [
-          { type: 'HOTKEY', mods: ['GUI'], key: 'SPACE' },
-          { type: 'DELAY', ms: 500 },
-          { type: 'STRINGLN', text: 'Terminal' },
-          { type: 'DELAY', ms: 1000 },
-          { type: 'STRINGLN', text: 'open https://mecepy.github.io/' }
+          { type: 'SMART_POPUP', title: 'Flipper Zero', message: 'Test macOS zakonczony!', iconType: 'info' }
+        ]
+      },
+      {
+        id: 'mac_diag',
+        title: 'Raport systemu macOS',
+        desc: 'Wypisuje wersję systemu, architekturę i IP.',
+        steps: [
+          { type: 'SMART_NET_DIAG', mode: 'basic', saveToFile: false }
         ]
       },
       {
@@ -387,15 +474,7 @@
         title: 'Zablokuj ekran (Ctrl + Cmd + Q)',
         desc: 'Blokuje bieżącą sesję macOS.',
         steps: [
-          { type: 'HOTKEY', mods: ['CTRL', 'GUI'], key: 'q' }
-        ]
-      },
-      {
-        id: 'mac_screenshot',
-        title: 'Zrzut całego ekranu (Cmd + Shift + 3)',
-        desc: 'Zapisuje zrzut ekranu na Biurku macOS.',
-        steps: [
-          { type: 'HOTKEY', mods: ['GUI', 'SHIFT'], key: '3' }
+          { type: 'SMART_SYSTEM', action: 'lock' }
         ]
       }
     ],
@@ -406,109 +485,93 @@
         title: 'Otwórz Terminal (Ctrl + Alt + T)',
         desc: 'Standardowy skrót Ubuntu/GNOME/Mint + DELAY 800 ms.',
         steps: [
-          { type: 'REM', text: 'Otwarcie Terminala (Linux)' },
           { type: 'HOTKEY', mods: ['CTRL', 'ALT'], key: 't' },
           { type: 'DELAY', ms: 800 }
         ]
       },
       {
-        id: 'lin_run',
-        title: 'Okno Uruchom (Alt + F2)',
-        desc: 'Wywołuje szybkie uruchamianie komend w środowiskach GNOME/KDE.',
+        id: 'lin_downloads',
+        title: 'Otwórz folder Pobrane (xdg-open)',
+        desc: 'Otwiera ~/Downloads w domyślnym menedżerze plików.',
         steps: [
-          { type: 'HOTKEY', mods: ['ALT'], key: 'F2' },
-          { type: 'DELAY', ms: 600 }
+          { type: 'SMART_OPEN_FOLDER', path: '~/Downloads', waitMs: 700 }
         ]
       },
       {
-        id: 'lin_sysinfo',
-        title: 'Diagnostyka systemu i IP',
-        desc: 'Wypisuje wersję kernela, hosta oraz adresy interfejsów.',
+        id: 'lin_diag',
+        title: 'Diagnostyka systemu i sieci',
+        desc: 'Wypisuje kernel, hosta, IP i zajętość dysku.',
         steps: [
-          { type: 'HOTKEY', mods: ['CTRL', 'ALT'], key: 't' },
-          { type: 'DELAY', ms: 800 },
-          { type: 'STRINGLN', text: 'uname -a && hostnamectl && ip -br a' }
-        ]
-      },
-      {
-        id: 'lin_url',
-        title: 'Otwórz stronę WWW (xdg-open)',
-        desc: 'Otwiera stronę w domyślnej przeglądarce w tle.',
-        steps: [
-          { type: 'HOTKEY', mods: ['CTRL', 'ALT'], key: 't' },
-          { type: 'DELAY', ms: 800 },
-          { type: 'STRINGLN', text: 'xdg-open https://mecepy.github.io/ >/dev/null 2>&1 &' }
+          { type: 'SMART_NET_DIAG', mode: 'network', saveToFile: false }
         ]
       },
       {
         id: 'lin_lock',
         title: 'Zablokuj ekran (Super + L)',
-        desc: 'Blokada ekranu w większości środowisk graficznych Linuksa.',
+        desc: 'Blokada sesji graficznej Linux.',
         steps: [
-          { type: 'HOTKEY', mods: ['GUI'], key: 'l' }
+          { type: 'SMART_SYSTEM', action: 'lock' }
         ]
       }
     ]
   });
 
   // =========================================================================
-  // 6. PEŁNE SZABLONY SKRYPTÓW (PODMIENIAJĄ CAŁY PROJEKT PO POTWIERDZENIU)
+  // 6. PEŁNE SZABLONY SKRYPTÓW (V2.0 — Z INTELIGENTNYMI BLOKAMI)
   // =========================================================================
   const TEMPLATES = Object.freeze([
     {
       id: 'tpl_first_test',
       os: 'windows',
       filename: 'test_notatnik',
-      title: 'Pierwszy test Flippera (Notatnik)',
-      desc: 'Najbezpieczniejszy skrypt na start: opóźnienie podłączenia, Notatnik i testowy tekst.',
+      title: 'Pierwszy test Flippera (Smart + Notatnik)',
+      desc: 'Uruchamia Notatnik inteligentnym blokiem, wpisuje tekst i pokazuje komunikat OK.',
       header: { mode: 'usb', vidPid: '046D:C31C', usbDesc: 'Logitech:USB Keyboard', initDelay: '1000', defaultDelay: '' },
       steps: [
-        { type: 'REM', text: 'Bezpieczny skrypt testowy dla Flipper Zero' },
-        { type: 'HOTKEY', mods: ['GUI'], key: 'r' },
-        { type: 'DELAY', ms: 600 },
-        { type: 'STRINGLN', text: 'notepad' },
-        { type: 'DELAY', ms: 900 },
+        { type: 'SMART_RUN_APP', app: 'notepad', args: '', asAdmin: false, waitMs: 900 },
         { type: 'STRING_DELAY', delay: 30, text: 'Flipper Zero polaczyl sie jako klawiatura HID!', pressEnter: true },
-        { type: 'STRINGLN', text: 'Wygenerowano w MECEPY BadUSB Studio.' }
+        { type: 'STRINGLN', text: 'Wygenerowano w MECEPY BadUSB Studio v2.0.' }
+      ]
+    },
+    {
+      id: 'tpl_workspace_boot',
+      os: 'windows',
+      filename: 'start_pracy',
+      title: 'Szybki start stanowiska (Folder + Strona + App)',
+      desc: 'Jednym kliknięciem otwiera folder Projektów, stronę WWW i aplikację roboczą.',
+      header: { mode: 'usb', vidPid: '413C:2113', usbDesc: 'Dell:Dell KB216 Wired Keyboard', initDelay: '1000', defaultDelay: '' },
+      steps: [
+        { type: 'SMART_OPEN_FOLDER', path: '%USERPROFILE%\\Desktop', waitMs: 600 },
+        { type: 'SMART_OPEN_URL', url: 'https://mecepy.github.io/', browser: 'default', incognito: false, waitMs: 800 },
+        { type: 'SMART_POPUP', title: 'Stanowisko gotowe', message: 'Wszystkie narzedzia zostaly uruchomione.', iconType: 'info' }
+      ]
+    },
+    {
+      id: 'tpl_win_report',
+      os: 'windows',
+      filename: 'raport_pc',
+      title: 'Raport diagnostyczny PC na Pulpit',
+      desc: 'Zbiera informacje o sieci i systemie i zapisuje czytelny plik raport_pc.txt na Pulpicie.',
+      header: { mode: 'usb', vidPid: '046D:C31C', usbDesc: 'Logitech:USB Keyboard', initDelay: '1000', defaultDelay: '' },
+      steps: [
+        { type: 'SMART_NET_DIAG', mode: 'basic', saveToFile: true },
+        { type: 'SMART_POPUP', title: 'Diagnostyka PC', message: 'Raport zostal zapisany na Pulpicie (raport_pc.txt).', iconType: 'info' }
       ]
     },
     {
       id: 'tpl_mouse_jiggler',
       os: 'windows',
       filename: 'mouse_jiggler',
-      title: 'Mouse Jiggler (Anty-wygaszacz ekranu)',
-      desc: 'Delikatnie porusza kursorem myszy w pętli, aby komputer nie przeszedł w stan uśpienia.',
+      title: 'Mouse Jiggler (Anty-wygaszacz z powtórzeniem)',
+      desc: 'Porusza myszą co 10 sekund z wykorzystaniem ustawień powtórzenia kafelka.',
       header: { mode: 'default', initDelay: '500', defaultDelay: '' },
       steps: [
-        { type: 'REM', text: 'Mouse Jiggler - wymaga BadKB / OFW 1.x+ z obsluga myszy' },
-        { type: 'MOUSEMOVE', x: 24, y: 0 },
-        { type: 'DELAY', ms: 300 },
-        { type: 'MOUSEMOVE', x: -24, y: 0 },
-        { type: 'DELAY', ms: 15000 },
-        { type: 'MOUSEMOVE', x: 24, y: 0 },
-        { type: 'DELAY', ms: 300 },
-        { type: 'MOUSEMOVE', x: -24, y: 0 },
-        { type: 'DELAY', ms: 15000 },
-        { type: 'REM', text: 'Zwieksz liczbe krokow lub nacisnij OK na Flipperze, aby wznowic' },
+        { type: 'REM', text: 'Mouse Jiggler - porusza kursorem, aby ekran nie zgasl' },
+        { type: 'MOUSEMOVE', x: 24, y: 0, opts: { delayAfter: 300 } },
+        { type: 'MOUSEMOVE', x: -24, y: 0, opts: { delayAfter: 10000 } },
+        { type: 'MOUSEMOVE', x: 24, y: 0, opts: { delayAfter: 300 } },
+        { type: 'MOUSEMOVE', x: -24, y: 0, opts: { delayAfter: 10000 } },
         { type: 'WAIT_FOR_BUTTON_PRESS' }
-      ]
-    },
-    {
-      id: 'tpl_win_audit',
-      os: 'windows',
-      filename: 'diagnostyka_pc',
-      title: 'Szybka diagnostyka własnego PC (PowerShell)',
-      desc: 'Otwiera PowerShell i wyświetla czytelne podsumowanie CPU, RAM, dysku oraz sieci.',
-      header: { mode: 'usb', vidPid: '413C:2113', usbDesc: 'Dell:Dell KB216 Wired Keyboard', initDelay: '1000', defaultDelay: '' },
-      steps: [
-        { type: 'REM', text: 'Diagnostyka lokalnej stacji roboczej Windows' },
-        { type: 'HOTKEY', mods: ['GUI'], key: 'r' },
-        { type: 'DELAY', ms: 600 },
-        { type: 'STRINGLN', text: 'powershell' },
-        { type: 'DELAY', ms: 1100 },
-        { type: 'STRINGLN', text: 'Get-ComputerInfo | Select-Object CsName, OsName, OsVersion, CsTotalPhysicalMemory | Format-List' },
-        { type: 'DELAY', ms: 400 },
-        { type: 'STRINGLN', text: 'Get-PSDrive -PSProvider FileSystem | Format-Table Name, Used, Free -AutoSize' }
       ]
     },
     {
@@ -516,46 +579,55 @@
       os: 'windows',
       filename: 'bt_pilot_media',
       title: 'Pilot multimedialny Bluetooth (BadKB)',
-      desc: 'Łączy się po Bluetooth, wstrzymuje media, czeka na przycisk OK na Flipperze i wznawia.',
+      desc: 'Łączy się po Bluetooth, steruje odtwarzaniem i głośnością po wciśnięciu OK na Flipperze.',
       header: { mode: 'bt', btCmd: 'BT_ID', mac: 'D4:6A:6A:12:34:56', btName: 'Flipper Media Remote', initDelay: '800', defaultDelay: '' },
       steps: [
-        { type: 'REM', text: 'Bezprzewodowy pilot multimedialny przez Bluetooth' },
         { type: 'MEDIA', mediaKey: 'PLAY_PAUSE' },
         { type: 'WAIT_FOR_BUTTON_PRESS' },
-        { type: 'MEDIA', mediaKey: 'VOLUME_UP' },
-        { type: 'REPEAT', count: 4 },
+        { type: 'MEDIA', mediaKey: 'VOLUME_UP', opts: { repeat: 5, delayAfter: 100 } },
         { type: 'WAIT_FOR_BUTTON_PRESS' },
         { type: 'MEDIA', mediaKey: 'NEXT_TRACK' }
+      ]
+    },
+    {
+      id: 'tpl_create_note',
+      os: 'windows',
+      filename: 'utworz_notatke',
+      title: 'Utwórz i otwórz notatkę na Pulpicie',
+      desc: 'Tworzy plik tekstowy z własną treścią i od razu go wyświetla.',
+      header: { mode: 'default', initDelay: '800', defaultDelay: '' },
+      steps: [
+        {
+          type: 'SMART_CREATE_FILE',
+          path: '%USERPROFILE%\\Desktop\\flipper_notatka.txt',
+          content: 'Czesc!\nTen plik powstal automatycznie z Flipper Zero.\nAutor narzedzia: Mecepy.',
+          openAfter: true,
+          waitMs: 700
+        }
       ]
     },
     {
       id: 'tpl_mac_quick',
       os: 'macos',
       filename: 'macos_diagnostyka',
-      title: 'macOS — Terminal i informacje o sprzęcie',
-      desc: 'Emuluje klawiaturę Apple, otwiera Terminal przez Spotlight i wypisuje dane systemu.',
+      title: 'macOS — Diagnostyka i komunikat',
+      desc: 'Emuluje klawiaturę Apple, uruchamia raport systemu i wyświetla okno komunikatu.',
       header: { mode: 'usb', vidPid: '05AC:024F', usbDesc: 'Apple Inc.:Apple Keyboard', initDelay: '1000', defaultDelay: '' },
       steps: [
-        { type: 'REM', text: 'Szybki raport sprzetowy na macOS' },
-        { type: 'HOTKEY', mods: ['GUI'], key: 'SPACE' },
-        { type: 'DELAY', ms: 500 },
-        { type: 'STRINGLN', text: 'Terminal' },
-        { type: 'DELAY', ms: 1100 },
-        { type: 'STRINGLN', text: 'sw_vers && sysctl -n machdep.cpu.brand_string && df -h /' }
+        { type: 'SMART_NET_DIAG', mode: 'basic', saveToFile: false },
+        { type: 'SMART_POPUP', title: 'MECEPY BadUSB', message: 'Raport macOS gotowy w Terminalu!', iconType: 'info' }
       ]
     },
     {
       id: 'tpl_linux_dev',
       os: 'linux',
       filename: 'linux_diagnostyka',
-      title: 'Linux — Terminal i status systemu',
-      desc: 'Otwiera Terminal skrótem Ctrl+Alt+T i wyświetla kernel, uptime, pamięć i adresy IP.',
+      title: 'Linux — Status systemu i dysków',
+      desc: 'Otwiera Terminal, wyświetla kernel, IP oraz wolne miejsce na dysku.',
       header: { mode: 'default', initDelay: '800', defaultDelay: '' },
       steps: [
-        { type: 'REM', text: 'Podglad statusu systemu Linux' },
-        { type: 'HOTKEY', mods: ['CTRL', 'ALT'], key: 't' },
-        { type: 'DELAY', ms: 900 },
-        { type: 'STRINGLN', text: 'uname -a && uptime && free -h && ip -br a' }
+        { type: 'SMART_NET_DIAG', mode: 'network', saveToFile: false },
+        { type: 'SMART_OPEN_FOLDER', path: '~/Downloads', waitMs: 600 }
       ]
     }
   ]);
@@ -571,12 +643,19 @@
     GLOBE_SHORTCUTS,
     ALTCHAR_PRESETS,
     SYSRQ_KEYS,
+    SMART_APP_PRESETS,
+    SMART_FOLDER_PRESETS,
+    SMART_SYSTEM_ACTIONS,
+    SMART_WINDOW_ACTIONS,
+    SMART_DIAG_MODES,
     PL_TO_ASCII,
     COMMAND_DEFS,
     COMMAND_MAP,
+    DEFAULT_STEP_OPTS,
     STEP_DEFAULTS,
     OS_MACROS,
     TEMPLATES,
+    normalizeStepOpts,
     createStepData
   });
 })();
