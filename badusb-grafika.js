@@ -1,16 +1,18 @@
 /* ==========================================================================
-   MECEPY BadUSB / BadKB Studio — Moduł Grafiki Wektorowej i Wizualizacji
-   Plik: badusb-grafika.js (Etap 3/9 v2.0 — Podwójna rozdzielczość HiDPI 2x,
-   model Flipper Zero 880×390, ekran LCD 512×256×DPR, status Web Serial USB,
-   pełna biblioteka 55+ ikon SVG dla Smart Blocks i ustawień kafelków, 0 emoji)
-   Autor: Mecepy (https://mecepy.github.io/)
+   MECEPY BadUSB / BadKB Studio v3.0 — Moduł Grafiki Wektorowej i Obudowy HID
+   Plik: badusb-grafika.js (Etap 6/12 v3.0 — 68+ ikon SVG bez emoji, model
+   Flipper Zero 880×390 z klikalnymi przyciskami D-Pad/OK/BACK, błyskiem
+   okienka IR, wskaźnikami baterii/USB/BLE oraz mostem dla Virtual Flipper OS)
+   Autor: Mecepy / by Mecepy Studio (https://mecepy.github.io/)
    Eksport globalny: window.BadUSBGrafika
    ========================================================================== */
 (function () {
   'use strict';
 
+  function A() { return window.BadUSBAudio || null; }
+
   // =========================================================================
-  // 1. BIBLIOTEKA WEKTOROWYCH IKON SVG (ZERO EMOJI)
+  // 1. BIBLIOTEKA 68+ WEKTOROWYCH IKON SVG (ZERO EMOJI)
   // =========================================================================
   const ICON_PATHS = Object.freeze({
     // Bazowe i sprzętowe
@@ -21,6 +23,25 @@
     layers:     '<polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 12 12 17 22 12"/><polyline points="2 17 12 22 22 17"/>',
     cpu:        '<rect x="5" y="5" width="14" height="14" rx="2"/><rect x="9" y="9" width="6" height="6" rx="0.5"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/>',
     code:       '<polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/><line x1="14" y1="4" x2="10" y2="20"/>',
+
+    // Nowe ikony v3.0 (Audio, Zmienne, Tryb kompaktowy, QR, Bateria, SD, OS)
+    volumeOn:   '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5.5a9.5 9.5 0 0 1 0 13"/>',
+    volumeOff:  '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="22" y1="9" x2="16" y2="15"/><line x1="16" y1="9" x2="22" y2="15"/>',
+    braces:     '<path d="M8 3H7a2 2 0 0 0-2 2v5a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5a2 2 0 0 0 2 2h1"/><path d="M16 3h1a2 2 0 0 1 2 2v5a2 2 0 0 0 2 2 2 2 0 0 0-2 2v5a2 2 0 0 1-2 2h-1"/>',
+    minimize:   '<polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/>',
+    maximize:   '<polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/>',
+    qr:         '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="5.5" y="5.5" width="2" height="2" fill="currentColor" stroke="none"/><rect x="16.5" y="5.5" width="2" height="2" fill="currentColor" stroke="none"/><rect x="5.5" y="16.5" width="2" height="2" fill="currentColor" stroke="none"/><path d="M14 14h3v3h-3zM19 14h2v2M14 19h2v2M18 19h3v2"/>',
+    battery:    '<rect x="2" y="7" width="18" height="10" rx="2"/><line x1="22" y1="10" x2="22" y2="14"/><rect x="5" y="10" width="9" height="4" rx="0.5" fill="currentColor" stroke="none"/>',
+    sdCard:     '<path d="M6 3h8l4 4v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><line x1="9" y1="7" x2="9" y2="10"/><line x1="12" y1="7" x2="12" y2="10"/><line x1="15" y1="8.5" x2="15" y2="10"/>',
+    link:       '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
+    stepForward:'<polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/>',
+    radio:      '<circle cx="12" cy="12" r="2"/><path d="M16.24 7.76a6 6 0 0 1 0 8.49m-8.48-.01a6 6 0 0 1 0-8.49m11.31-2.82a10 10 0 0 1 0 14.14m-14.14 0a10 10 0 0 1 0-14.14"/>',
+    nfc:        '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 16V8l8 8V8"/>',
+    ir:         '<circle cx="12" cy="16" r="2"/><path d="M8.5 12.5a5 5 0 0 1 7 0"/><path d="M5.5 9.5a9.5 9.5 0 0 1 13 0"/>',
+    gpio:       '<rect x="3" y="8" width="18" height="8" rx="1.5"/><line x1="7" y1="4" x2="7" y2="8"/><line x1="12" y1="4" x2="12" y2="8"/><line x1="17" y1="4" x2="17" y2="8"/><line x1="7" y1="16" x2="7" y2="20"/><line x1="12" y1="16" x2="12" y2="20"/><line x1="17" y1="16" x2="17" y2="20"/>',
+    gamepad:    '<rect x="2" y="6" width="20" height="12" rx="4"/><line x1="6" y1="12" x2="10" y2="12"/><line x1="8" y1="10" x2="8" y2="14"/><circle cx="15.5" cy="11" r="1" fill="currentColor" stroke="none"/><circle cx="18" cy="13" r="1" fill="currentColor" stroke="none"/>',
+    home:       '<path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5"/>',
+    info:       '<circle cx="12" cy="12" r="9"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/>',
 
     // Komendy podstawowe DuckyScript / BadKB
     delay:      '<circle cx="12" cy="13" r="8"/><polyline points="12 9 12 13 15 15"/><line x1="9" y1="2" x2="15" y2="2"/><line x1="12" y1="2" x2="12" y2="5"/>',
@@ -39,7 +60,7 @@
     media:      '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5.5a9.5 9.5 0 0 1 0 13"/>',
     altcode:    '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9h3M8.5 9v6M14 9h3l-3 6h3"/>',
 
-    // Nowe ikony dla 12 Inteligentnych Bloków (Smart Blocks)
+    // 12 Inteligentnych Bloków (Smart Blocks)
     app:        '<rect x="3" y="3" width="18" height="18" rx="3"/><line x1="3" y1="9" x2="21" y2="9"/><polygon points="10 12.5 16 15.5 10 18.5 10 12.5"/>',
     folder:     '<path d="M3 6a2 2 0 0 1 2-2h4.5l2 2H19a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6z"/>',
     globe:      '<circle cx="12" cy="12" r="9"/><line x1="3" y1="12" x2="21" y2="12"/><path d="M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
@@ -95,11 +116,12 @@
   }
 
   // =========================================================================
-  // 2. WYSOKOROZDZIELCZA OBUDOWA FLIPPER ZERO (SVG viewBox="0 0 880 390")
+  // 2. INTERAKTYWNA OBUDOWA FLIPPER ZERO (SVG viewBox="0 0 880 390")
+  //    Obsługuje kliknięcia i przytrzymanie na D-Pad (U/D/L/R), OK i BACK
   // =========================================================================
   function buildFlipperShellSvg() {
     return `
-      <svg class="bu-flp-svg" viewBox="0 0 880 390" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Interaktywny podgląd urządzenia Flipper Zero">
+      <svg class="bu-flp-svg" viewBox="0 0 880 390" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Interaktywny model urządzenia Flipper Zero">
         <defs>
           <linearGradient id="flpShellGrad" x1="0" y1="0" x2="0" y2="390" gradientUnits="userSpaceOnUse">
             <stop offset="0%" stop-color="#f7f9fc"/>
@@ -143,6 +165,12 @@
             <stop offset="100%" stop-color="#1c0507"/>
           </linearGradient>
 
+          <radialGradient id="flpIrFlashGrad" cx="30%" cy="50%" r="65%">
+            <stop offset="0%" stop-color="#ff3b5c" stop-opacity="0.95"/>
+            <stop offset="50%" stop-color="#ef4444" stop-opacity="0.45"/>
+            <stop offset="100%" stop-color="#ef4444" stop-opacity="0"/>
+          </radialGradient>
+
           <linearGradient id="flpGoldPin" x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stop-color="#fde68a"/>
             <stop offset="50%" stop-color="#f59e0b"/>
@@ -180,7 +208,7 @@
           </g>
         </g>
 
-        <!-- WTYK USB-C (PO LEWEJ — PODŚWIETLANY PRZY TRYBIE USB LUB AKTYWNYM WEB SERIAL) -->
+        <!-- WTYK USB-C -->
         <g class="flp-usb-plug" opacity="0.25">
           <rect x="2" y="166" width="26" height="58" rx="6" fill="#1e2430" stroke="#475569" stroke-width="1.6"/>
           <rect x="8" y="178" width="14" height="34" rx="2" fill="#334155"/>
@@ -191,8 +219,12 @@
         <rect x="26" y="24" width="826" height="344" rx="46" fill="url(#flpShellGrad)" stroke="url(#flpRimGrad)" stroke-width="2.6"/>
         <rect x="35" y="33" width="808" height="326" rx="39" fill="none" stroke="rgba(255,255,255,0.65)" stroke-width="1.2"/>
 
-        <!-- OKIENKO IR -->
+        <!-- OKIENKO IR + BŁYSK TRANSMISJI PODCZERWIENI -->
         <rect x="26" y="114" width="14" height="162" rx="6" fill="url(#flpIrGrad)" stroke="#471016" stroke-width="1.2"/>
+        <g class="flp-ir-glow" opacity="0">
+          <ellipse cx="26" cy="195" rx="24" ry="82" fill="url(#flpIrFlashGrad)"/>
+          <rect x="26" y="128" width="12" height="134" rx="5" fill="#ff3b5c" opacity="0.72"/>
+        </g>
 
         <!-- MASKOWNICA GŁOŚNIKA -->
         <g fill="#9aa5b6">
@@ -207,8 +239,8 @@
         <text x="540" y="344" fill="#8b97a9" font-family="'Space Grotesk', Inter, sans-serif" font-size="14" font-weight="700" letter-spacing="3.2" text-anchor="end">FLIPPER ZERO · MECEPY</text>
         <rect x="786" y="54" width="32" height="15" rx="7.5" fill="#181c24" stroke="#b6c0cf" stroke-width="2"/>
 
-        <!-- FALE BLUETOOTH -->
-        <g class="flp-bt-waves" opacity="0" stroke="#38bdf8" stroke-width="2.6" stroke-linecap="round" fill="none">
+        <!-- FALE BLUETOOTH / SUB-GHZ -->
+        <g class="flp-bt-waves" opacity="0" stroke="#38bdf8" stroke-width="2.8" stroke-linecap="round" fill="none">
           <path d="M858 172 a22 22 0 0 1 0 46"/>
           <path d="M866 158 a36 36 0 0 1 0 74" opacity="0.6"/>
         </g>
@@ -226,30 +258,38 @@
           <circle cx="56" cy="74" r="1.8" fill="#ffffff" opacity="0.85"/>
         </g>
 
-        <!-- D-PAD I PRZYCISKI -->
+        <!-- D-PAD I INTERAKTYWNE PRZYCISKI -->
         <circle cx="702" cy="182" r="102" fill="url(#flpDpadWell)" stroke="#aeb9c9" stroke-width="2"/>
         <circle cx="702" cy="182" r="95" fill="none" stroke="rgba(255,255,255,0.75)" stroke-width="1.4"/>
 
         <g class="flp-dpad-arms">
-          <path d="M674 96 h56 a12 12 0 0 1 12 12 v34 h-80 v-34 a12 12 0 0 1 12 -12 z" fill="url(#flpBtnGrad)" stroke="#b8c3d2" stroke-width="1.8"/>
-          <polygon points="702,110 692,126 712,126" fill="#ff8200"/>
-          <path d="M662 222 h80 v34 a12 12 0 0 1 -12 12 h-56 a12 12 0 0 1 -12 -12 z" fill="url(#flpBtnGrad)" stroke="#b8c3d2" stroke-width="1.8"/>
-          <polygon points="702,254 692,238 712,238" fill="#ff8200"/>
-          <path d="M616 154 a12 12 0 0 1 12 -12 h34 v80 h-34 a12 12 0 0 1 -12 -12 z" fill="url(#flpBtnGrad)" stroke="#b8c3d2" stroke-width="1.8"/>
-          <polygon points="630,182 646,172 646,192" fill="#ff8200"/>
-          <path d="M742 142 h34 a12 12 0 0 1 12 12 v56 a12 12 0 0 1 -12 12 h-34 z" fill="url(#flpBtnGrad)" stroke="#b8c3d2" stroke-width="1.8"/>
-          <polygon points="774,182 758,172 758,192" fill="#ff8200"/>
+          <g class="flp-btn-hit" data-flp-btn="up" role="button" aria-label="Flipper Góra">
+            <path d="M674 96 h56 a12 12 0 0 1 12 12 v34 h-80 v-34 a12 12 0 0 1 12 -12 z" fill="url(#flpBtnGrad)" stroke="#b8c3d2" stroke-width="1.8"/>
+            <polygon points="702,110 692,126 712,126" fill="#ff8200"/>
+          </g>
+          <g class="flp-btn-hit" data-flp-btn="down" role="button" aria-label="Flipper Dół">
+            <path d="M662 222 h80 v34 a12 12 0 0 1 -12 12 h-56 a12 12 0 0 1 -12 -12 z" fill="url(#flpBtnGrad)" stroke="#b8c3d2" stroke-width="1.8"/>
+            <polygon points="702,254 692,238 712,238" fill="#ff8200"/>
+          </g>
+          <g class="flp-btn-hit" data-flp-btn="left" role="button" aria-label="Flipper Lewo">
+            <path d="M616 154 a12 12 0 0 1 12 -12 h34 v80 h-34 a12 12 0 0 1 -12 -12 z" fill="url(#flpBtnGrad)" stroke="#b8c3d2" stroke-width="1.8"/>
+            <polygon points="630,182 646,172 646,192" fill="#ff8200"/>
+          </g>
+          <g class="flp-btn-hit" data-flp-btn="right" role="button" aria-label="Flipper Prawo">
+            <path d="M742 142 h34 a12 12 0 0 1 12 12 v56 a12 12 0 0 1 -12 12 h-34 z" fill="url(#flpBtnGrad)" stroke="#b8c3d2" stroke-width="1.8"/>
+            <polygon points="774,182 758,172 758,192" fill="#ff8200"/>
+          </g>
         </g>
 
         <!-- Środkowy przycisk OK -->
-        <g class="flp-ok-btn">
+        <g class="flp-ok-btn flp-btn-hit" data-flp-btn="ok" role="button" aria-label="Flipper OK">
           <circle cx="702" cy="182" r="39" fill="url(#flpOrangeRing)"/>
           <circle cx="702" cy="182" r="31" fill="url(#flpBtnGrad)" stroke="#f8fafc" stroke-width="1.5"/>
           <circle cx="702" cy="182" r="10" fill="none" stroke="#ff8200" stroke-width="2.6" class="flp-ok-ring"/>
         </g>
 
         <!-- Przycisk BACK -->
-        <g class="flp-back-btn">
+        <g class="flp-back-btn flp-btn-hit" data-flp-btn="back" role="button" aria-label="Flipper Wstecz (Back)">
           <circle cx="792" cy="306" r="34" fill="url(#flpDpadWell)" stroke="#b5c0cf" stroke-width="1.8"/>
           <circle cx="792" cy="306" r="27" fill="url(#flpBtnGrad)" stroke="#ffffff" stroke-width="1.4"/>
           <path d="M783 301 h14 a7 7 0 0 1 0 14 h-11" stroke="#ff8200" stroke-width="3.2" stroke-linecap="round" fill="none"/>
@@ -267,66 +307,151 @@
   }
 
   // =========================================================================
-  // 3. EKRAN LCD W PODWÓJNEJ ROZDZIELCZOŚCI (SUPERSAMPLED 512×256 × DPR)
+  // 3. OBSŁUGA KLIKNIĘĆ I WSKAŹNIKÓW SPRZĘTOWYCH OBUDOWY
+  // =========================================================================
+  const buttonListeners = new Set();
+  const irFlashTimers = new WeakMap();
+
+  function onButtonPress(handler) {
+    if (typeof handler === 'function') buttonListeners.add(handler);
+    return () => buttonListeners.delete(handler);
+  }
+
+  function dispatchButtonEvent(btnName, isLong, mountEl) {
+    const aud = A();
+    if (aud && typeof aud.playDpadClick === 'function') {
+      aud.playDpadClick();
+    }
+
+    if (window.BadUSBFlipperOS && typeof window.BadUSBFlipperOS.handleButton === 'function') {
+      window.BadUSBFlipperOS.handleButton(btnName, isLong);
+    }
+
+    buttonListeners.forEach((fn) => {
+      try { fn(btnName, isLong, mountEl); } catch (_e) {}
+    });
+  }
+
+  function bindShellButtons(wrap, mountEl) {
+    if (!wrap || wrap.dataset.flpBtnsBound === '1') return;
+    wrap.dataset.flpBtnsBound = '1';
+
+    let activeBtnEl = null;
+    let longTimer = null;
+    let longFired = false;
+
+    const releaseVisual = () => {
+      if (longTimer) {
+        clearTimeout(longTimer);
+        longTimer = null;
+      }
+      if (activeBtnEl) {
+        activeBtnEl.classList.remove('is-pressed');
+        activeBtnEl = null;
+      }
+    };
+
+    wrap.addEventListener('pointerdown', (e) => {
+      const btn = e.target.closest('[data-flp-btn]');
+      if (!btn) return;
+      e.preventDefault();
+      releaseVisual();
+
+      activeBtnEl = btn;
+      longFired = false;
+      btn.classList.add('is-pressed');
+
+      const btnName = btn.dataset.flpBtn;
+      longTimer = setTimeout(() => {
+        longTimer = null;
+        longFired = true;
+        dispatchButtonEvent(btnName, true, mountEl);
+      }, 520);
+    });
+
+    wrap.addEventListener('pointerup', (e) => {
+      if (!activeBtnEl) return;
+      const btnName = activeBtnEl.dataset.flpBtn;
+      const wasLong = longFired;
+      releaseVisual();
+      if (!wasLong) {
+        e.preventDefault();
+        dispatchButtonEvent(btnName, false, mountEl);
+      }
+    });
+
+    wrap.addEventListener('pointerleave', releaseVisual);
+    wrap.addEventListener('pointercancel', releaseVisual);
+  }
+
+  function getLcdCanvas(mountEl) {
+    return mountEl ? mountEl.querySelector('.bu-flp-lcd') : null;
+  }
+
+  function setHardwareIndicators(mountEl, opts = {}) {
+    if (!mountEl) return;
+    const wrap = mountEl.querySelector('.bu-flp-device');
+    if (!wrap) return;
+
+    if (opts.ledColor) {
+      const ledCore = wrap.querySelector('.flp-led-core');
+      if (ledCore) ledCore.setAttribute('fill', opts.ledColor);
+      wrap.querySelectorAll('.flp-led-stop-0, .flp-led-stop-1, .flp-led-stop-2').forEach((st) => {
+        st.setAttribute('stop-color', opts.ledColor);
+      });
+    }
+
+    if (typeof opts.usbVisible === 'boolean') {
+      const usbPlug = wrap.querySelector('.flp-usb-plug');
+      if (usbPlug) usbPlug.setAttribute('opacity', opts.usbVisible ? '1' : '0.12');
+    }
+
+    if (opts.usbLineColor) {
+      const usbLine = wrap.querySelector('.flp-usb-line');
+      if (usbLine) usbLine.setAttribute('stroke', opts.usbLineColor);
+    }
+
+    if (typeof opts.btWaves === 'boolean') {
+      const btWaves = wrap.querySelector('.flp-bt-waves');
+      if (btWaves) btWaves.setAttribute('opacity', opts.btWaves ? '1' : '0');
+    }
+
+    if (opts.okRingColor) {
+      const okRing = wrap.querySelector('.flp-ok-ring');
+      if (okRing) okRing.setAttribute('stroke', opts.okRingColor);
+    }
+  }
+
+  function flashIr(mountEl, durationMs = 260) {
+    if (!mountEl) return;
+    const wrap = mountEl.querySelector('.bu-flp-device');
+    if (!wrap) return;
+    const glow = wrap.querySelector('.flp-ir-glow');
+    if (!glow) return;
+
+    const prevTimer = irFlashTimers.get(wrap);
+    if (prevTimer) clearTimeout(prevTimer);
+
+    glow.setAttribute('opacity', '1');
+    const tid = setTimeout(() => {
+      glow.setAttribute('opacity', '0');
+      irFlashTimers.delete(wrap);
+    }, Math.max(80, durationMs));
+    irFlashTimers.set(wrap, tid);
+  }
+
+  // =========================================================================
+  // 4. AWARYJNY RENDERER LCD (GDY VIRTUAL FLIPPER OS NIE JEST JESZCZE AKTYWNY)
   // =========================================================================
   const LCD_LOGICAL_W = 512;
   const LCD_LOGICAL_H = 256;
-  const PIX = 4;
-
-  const PIXEL_KEYBOARD = [
-    '0111111111111110',
-    '1000000000000001',
-    '1011011011011001',
-    '1000000000000001',
-    '1011011011011101',
-    '1000000000000001',
-    '1001111111110001',
-    '1000000000000001',
-    '0111111111111110'
-  ];
-
-  const PIXEL_BT = [
-    '00011000',
-    '00010100',
-    '10010010',
-    '01010100',
-    '00111000',
-    '01010100',
-    '10010010',
-    '00010100',
-    '00011000'
-  ];
-
-  const PIXEL_USB = [
-    '00010000',
-    '00111000',
-    '00010011',
-    '01010010',
-    '01111100',
-    '00010000',
-    '00111000',
-    '00111000',
-    '00010000'
-  ];
-
-  function drawBitmap(ctx, grid, startX, startY, cellSize, color) {
-    ctx.fillStyle = color;
-    for (let r = 0; r < grid.length; r++) {
-      const row = grid[r];
-      for (let c = 0; c < row.length; c++) {
-        if (row[c] === '1') {
-          ctx.fillRect(startX + c * cellSize, startY + r * cellSize, cellSize, cellSize);
-        }
-      }
-    }
-  }
 
   function truncateStr(str, maxLen) {
     const s = String(str || '');
     return s.length > maxLen ? s.slice(0, Math.max(1, maxLen - 1)) + '…' : s;
   }
 
-  function renderFlipperLcd(canvas, info) {
+  function renderFallbackLcd(canvas, info) {
     if (!canvas) return;
     const dpr = Math.min(3, Math.max(2, window.devicePixelRatio || 2));
     const targetW = Math.round(LCD_LOGICAL_W * dpr);
@@ -344,9 +469,7 @@
     const W = LCD_LOGICAL_W;
     const H = LCD_LOGICAL_H;
     const dark = '#1a0d00';
-    const darkMid = 'rgba(26, 13, 0, 0.55)';
 
-    // Bursztynowo-pomarańczowe podświetlenie LCD
     const bg = ctx.createRadialGradient(W * 0.5, H * 0.45, 24, W * 0.5, H * 0.5, W * 0.72);
     bg.addColorStop(0, '#ffa424');
     bg.addColorStop(0.65, '#ff8b08');
@@ -354,123 +477,29 @@
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, W, H);
 
-    // Mikro-siatka STN 128×64
     ctx.fillStyle = 'rgba(26, 13, 0, 0.045)';
-    for (let x = 0; x < W; x += PIX) ctx.fillRect(x, 0, 1, H);
-    for (let y = 0; y < H; y += PIX) ctx.fillRect(0, y, W, 1);
+    for (let x = 0; x < W; x += 4) ctx.fillRect(x, 0, 1, H);
+    for (let y = 0; y < H; y += 4) ctx.fillRect(0, y, W, 1);
 
-    // Pasek stanu (Status Bar)
     ctx.fillStyle = dark;
     ctx.fillRect(0, 0, W, 38);
-
-    const fwTag = info.firmware === 'ofw' ? 'OFW · BADUSB' : (info.firmware === 'unleashed' ? 'UNLSH · BADKB' : 'MNTM · BADKB');
     ctx.fillStyle = '#ff9814';
-    ctx.font = '700 20px "JetBrains Mono", Consolas, monospace';
+    ctx.font = '700 19px "JetBrains Mono", Consolas, monospace';
     ctx.textBaseline = 'middle';
-    ctx.fillText(fwTag, 14, 20);
+    ctx.fillText('MECEPY · BADKB v3.0', 14, 20);
 
-    const isBt = info.headerMode === 'bt';
-    const modeLabel = info.usbConnected ? 'USB-CLI' : (isBt ? 'BLE' : 'USB');
-    ctx.textAlign = 'right';
-    ctx.fillText(modeLabel, W - 82, 20);
-    ctx.textAlign = 'left';
-
-    // Bateria
-    ctx.strokeStyle = '#ff9814';
-    ctx.lineWidth = 2.6;
-    ctx.strokeRect(W - 68, 9, 44, 20);
-    ctx.fillStyle = '#ff9814';
-    ctx.fillRect(W - 22, 14, 5, 10);
-    ctx.fillRect(W - 63, 13, 9, 12);
-    ctx.fillRect(W - 51, 13, 9, 12);
-    ctx.fillRect(W - 39, 13, 9, 12);
-
-    const fileLabel = truncateStr((info.filename || 'payload') + '.txt', 22);
-    const idLabel = truncateStr(info.deviceLabel || 'Default Flipper HID', 25);
-
-    if (info.simRunning) {
-      ctx.fillStyle = dark;
-      ctx.font = '700 22px "JetBrains Mono", Consolas, monospace';
-      ctx.fillText('RUNNING PAYLOAD...', 18, 68);
-
-      ctx.font = '600 18px "JetBrains Mono", Consolas, monospace';
-      ctx.fillText(`FILE: ${fileLabel}`, 18, 100);
-
-      ctx.fillStyle = dark;
-      ctx.fillRect(16, 120, W - 32, 42);
-      ctx.fillStyle = '#ffa020';
-      ctx.font = '700 19px "JetBrains Mono", Consolas, monospace';
-      ctx.fillText(`> ${truncateStr(info.simLine || 'EXEC', 34)}`, 26, 142);
-
-      const pct = Math.max(0, Math.min(100, Number(info.simPct) || 0));
-      ctx.strokeStyle = dark;
-      ctx.lineWidth = 3;
-      ctx.strokeRect(18, 180, W - 36, 28);
-      ctx.fillStyle = dark;
-      ctx.fillRect(23, 185, Math.round(((W - 46) * pct) / 100), 18);
-
-      ctx.font = '700 17px "JetBrains Mono", Consolas, monospace';
-      ctx.fillText(`STEP ${info.simStepIndex || 1}/${Math.max(1, info.stepCount || 1)}`, 18, 232);
-      ctx.textAlign = 'right';
-      ctx.fillText(`${Math.round(pct)}%`, W - 18, 232);
-      ctx.textAlign = 'left';
-    } else {
-      ctx.strokeStyle = dark;
-      ctx.lineWidth = 3;
-      ctx.strokeRect(18, 54, 114, 102);
-
-      drawBitmap(ctx, PIXEL_KEYBOARD, 34, 70, 5, dark);
-      drawBitmap(ctx, isBt && !info.usbConnected ? PIXEL_BT : PIXEL_USB, 58, 120, 3.2, dark);
-
-      ctx.fillStyle = dark;
-      ctx.font = '700 22px "JetBrains Mono", Consolas, monospace';
-      ctx.fillText(fileLabel, 148, 70);
-
-      ctx.font = '600 17px "JetBrains Mono", Consolas, monospace';
-      ctx.fillText(`HID: ${idLabel}`, 148, 102);
-      ctx.fillText(`OS:  ${String(info.os || 'windows').toUpperCase()}  |  PL: ${String(info.plMode || 'ascii').toUpperCase()}`, 148, 130);
-      ctx.fillText(`LN:  ${info.lineCount || 0}  |  ~${((info.totalMs || 0) / 1000).toFixed(1)}s`, 148, 156);
-
-      ctx.fillStyle = darkMid;
-      ctx.fillRect(18, 174, W - 36, 2.5);
-
-      let statusText = info.usbConnected ? 'USB LIVE · SD READY' : 'OK · READY TO RUN';
-      if ((info.errorCount || 0) > 0) statusText = `ERR (${info.errorCount}) · FIX HEADER`;
-      else if ((info.warnCount || 0) > 0) statusText = `WARN (${info.warnCount}) · CHECK AUDIT`;
-
-      ctx.fillStyle = dark;
-      ctx.fillRect(18, 190, 290, 44);
-      ctx.fillStyle = '#ffa020';
-      ctx.font = '700 18px "JetBrains Mono", Consolas, monospace';
-      ctx.fillText(statusText, 30, 213);
-
-      ctx.strokeStyle = dark;
-      ctx.lineWidth = 3;
-      ctx.strokeRect(322, 190, 172, 44);
-      ctx.fillStyle = dark;
-      ctx.font = '700 18px "JetBrains Mono", Consolas, monospace';
-      ctx.textAlign = 'center';
-      ctx.fillText('[OK] SYMULUJ', 408, 213);
-      ctx.textAlign = 'left';
-    }
-
-    // Szklany refleks LCD
-    const sheen = ctx.createLinearGradient(0, 0, W * 0.65, H * 0.75);
-    sheen.addColorStop(0, 'rgba(255, 255, 255, 0.14)');
-    sheen.addColorStop(0.45, 'rgba(255, 255, 255, 0.03)');
-    sheen.addColorStop(0.46, 'rgba(255, 255, 255, 0)');
-    ctx.fillStyle = sheen;
-    ctx.fillRect(0, 0, W, H);
-
-    ctx.strokeStyle = 'rgba(26, 13, 0, 0.25)';
-    ctx.lineWidth = 4;
-    ctx.strokeRect(2, 2, W - 4, H - 4);
+    ctx.fillStyle = dark;
+    ctx.font = '700 22px "JetBrains Mono", Consolas, monospace';
+    ctx.fillText(truncateStr((info.filename || 'payload') + '.txt', 24), 20, 82);
+    ctx.font = '600 17px "JetBrains Mono", Consolas, monospace';
+    ctx.fillText(`OS: ${String(info.os || 'windows').toUpperCase()} | LN: ${info.lineCount || 0}`, 20, 120);
+    ctx.fillText('CLICK [OK] TO OPEN MENU', 20, 198);
 
     ctx.restore();
   }
 
   // =========================================================================
-  // 4. MONTOWANIE I AKTUALIZACJA MODELU FLIPPER ZERO
+  // 5. MONTOWANIE I AKTUALIZACJA MODELU FLIPPER ZERO
   // =========================================================================
   function renderFlipperVisual(mountEl, info) {
     if (!mountEl) return;
@@ -480,41 +509,42 @@
       mountEl.innerHTML = `
         <div class="bu-flp-device" style="position:relative;width:100%;max-width:410px;aspect-ratio:880/390;margin:0 auto;">
           ${buildFlipperShellSvg()}
-          <canvas class="bu-flp-lcd" aria-label="Ekran LCD Flipper Zero" style="position:absolute;left:11.36%;top:16.92%;width:50.45%;height:58.46%;border-radius:4px;image-rendering:auto;pointer-events:none;display:block;"></canvas>
+          <canvas class="bu-flp-lcd" aria-label="Ekran LCD Virtual Flipper OS" style="position:absolute;left:11.36%;top:16.92%;width:50.45%;height:58.46%;border-radius:4px;image-rendering:auto;pointer-events:none;display:block;"></canvas>
         </div>
       `;
       wrap = mountEl.querySelector('.bu-flp-device');
+      bindShellButtons(wrap, mountEl);
     }
 
-    let ledColor = '#22c55e';
-    if (info.simRunning) ledColor = '#38bdf8';
-    else if ((info.errorCount || 0) > 0) ledColor = '#ef4444';
-    else if ((info.warnCount || 0) > 0) ledColor = '#f59e0b';
-    else if (info.usbConnected) ledColor = '#14b8a6';
+    let ledColor = info.ledOverride || '#22c55e';
+    if (!info.ledOverride) {
+      if (info.simRunning) ledColor = '#38bdf8';
+      else if ((info.errorCount || 0) > 0) ledColor = '#ef4444';
+      else if ((info.warnCount || 0) > 0) ledColor = '#f59e0b';
+      else if (info.usbConnected) ledColor = '#14b8a6';
+    }
 
-    const ledCore = wrap.querySelector('.flp-led-core');
-    if (ledCore) ledCore.setAttribute('fill', ledColor);
-    wrap.querySelectorAll('.flp-led-stop-0, .flp-led-stop-1, .flp-led-stop-2').forEach((st) => {
-      st.setAttribute('stop-color', ledColor);
+    const isBt = info.headerMode === 'bt';
+    setHardwareIndicators(mountEl, {
+      ledColor,
+      usbVisible: Boolean(info.usbConnected || !isBt),
+      usbLineColor: info.usbConnected ? '#22c55e' : '#ff8200',
+      btWaves: Boolean(isBt || info.rfActive),
+      okRingColor: info.simRunning ? '#38bdf8' : (info.usbConnected ? '#22c55e' : '#ff8200')
     });
 
-    const usbPlug = wrap.querySelector('.flp-usb-plug');
-    const usbLine = wrap.querySelector('.flp-usb-line');
-    const btWaves = wrap.querySelector('.flp-bt-waves');
-    const isBt = info.headerMode === 'bt';
-    if (usbPlug) usbPlug.setAttribute('opacity', (info.usbConnected || !isBt) ? '1' : '0.12');
-    if (usbLine) usbLine.setAttribute('stroke', info.usbConnected ? '#22c55e' : '#ff8200');
-    if (btWaves) btWaves.setAttribute('opacity', isBt ? '1' : '0');
+    const lcd = getLcdCanvas(mountEl);
 
-    const okRing = wrap.querySelector('.flp-ok-ring');
-    if (okRing) okRing.setAttribute('stroke', info.simRunning ? '#38bdf8' : (info.usbConnected ? '#22c55e' : '#ff8200'));
-
-    const lcd = wrap.querySelector('.bu-flp-lcd');
-    renderFlipperLcd(lcd, info);
+    // Jeśli Virtual Flipper OS jest dostępny — przekazujemy mu kontekst i płótno LCD
+    if (window.BadUSBFlipperOS && typeof window.BadUSBFlipperOS.attach === 'function') {
+      window.BadUSBFlipperOS.attach(mountEl, lcd, info);
+    } else {
+      renderFallbackLcd(lcd, info);
+    }
   }
 
   // =========================================================================
-  // 5. WEKTOROWY SCHEMAT POŁĄCZENIA (FLIPPER -> USB/BLE -> SYSTEM DOCELOWY)
+  // 6. WEKTOROWY SCHEMAT POŁĄCZENIA (FLIPPER -> USB/BLE -> SYSTEM DOCELOWY)
   // =========================================================================
   function renderConnectionDiagram(mountEl, info) {
     if (!mountEl) return;
@@ -522,7 +552,7 @@
     const osKey = info.os === 'macos' ? 'macos' : (info.os === 'linux' ? 'linux' : 'windows');
     const osNames = { windows: 'Windows', macos: 'macOS', linux: 'Linux' };
     const linkLabel = info.usbConnected
-      ? 'USB Serial LIVE'
+      ? (info.usbBatteryPct != null ? `USB LIVE · ${info.usbBatteryPct}%` : 'USB Serial LIVE')
       : (isBt ? (info.btCmd === 'BLE_ID' ? 'Bluetooth BLE' : 'Bluetooth HID') : (info.headerMode === 'usb' ? 'USB (Spoof ID)' : 'USB HID'));
     const linkCol = info.usbConnected ? '#22c55e' : (isBt ? '#38bdf8' : 'var(--bu-accent)');
 
@@ -538,10 +568,10 @@
         <span>Flipper</span>
       </span>
       <span style="display:inline-flex;align-items:center;gap:5px;font-family:var(--mono);font-size:0.7rem;color:${linkCol};">
-        <span style="display:inline-block;width:12px;height:1.5px;background:currentColor;opacity:0.55;"></span>
+        <span style="display:inline-block;width:10px;height:1.5px;background:currentColor;opacity:0.55;"></span>
         ${iconSvg(info.usbConnected || !isBt ? 'usb' : 'bluetooth', 14)}
         <span>${linkLabel}</span>
-        <span style="display:inline-block;width:12px;height:1.5px;background:currentColor;opacity:0.55;"></span>
+        <span style="display:inline-block;width:10px;height:1.5px;background:currentColor;opacity:0.55;"></span>
       </span>
       <span style="display:inline-flex;align-items:center;gap:6px;font-weight:700;color:var(--text);">
         ${iconSvg(osKey, 15)}
@@ -558,6 +588,10 @@
     ICON_PATHS,
     iconSvg,
     hydrateStaticIcons,
+    getLcdCanvas,
+    setHardwareIndicators,
+    flashIr,
+    onButtonPress,
     renderFlipperVisual,
     renderConnectionDiagram
   });
