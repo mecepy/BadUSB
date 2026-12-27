@@ -1,9 +1,10 @@
 /* ==========================================================================
-   MECEPY BadUSB / BadKB Studio v2.1 — Kinowa Animacja Startowa (Boot & Build)
-   Plik: badusb-intro.js (Losowy czas 8.2s–13.4s, tło HEX 60 FPS, oscyloskop
-   HID/RF, animacja D-Pada i fal BLE, efekt dekodowania tytułu, rozszerzona
-   telemetria urządzenia z GPU/baterią, 5 faz LCD 512×256×DPR, 0 emoji)
-   Autor: Mecepy (https://mecepy.github.io/)
+   MECEPY BadUSB / BadKB Studio v3.0 — Kinowa Animacja Startowa (Boot & Build)
+   Plik: badusb-intro.js (Etap 2/12 v3.0 — Proceduralna muzyka i SFX przez
+   badusb-audio.js, prawdziwe widmo FFT + oscyloskop 60 FPS, 3D tilt/paralaksa
+   obudowy, laser skanujący, typewriter CLI, błysk CRT, Live FPS, telemetria
+   urządzenia z GPU/baterią, losowy czas 8.4s–13.8s, 5 faz LCD, 0 emoji)
+   Autor: Mecepy / by Mecepy Studio (https://mecepy.github.io/)
    Eksport globalny: window.BadUSBIntro (metoda .replay())
    ========================================================================== */
 (function () {
@@ -11,10 +12,14 @@
 
   const STYLE_ID = 'bu-intro-styles';
   const OVERLAY_ID = 'buIntroOverlay';
-  const MIN_DURATION_MS = 8200;
-  const MAX_DURATION_MS = 13400;
+  const MIN_DURATION_MS = 8400;
+  const MAX_DURATION_MS = 13800;
 
   let activeCleanup = null;
+
+  function A() {
+    return window.BadUSBAudio || null;
+  }
 
   // =========================================================================
   // 1. ROZSZERZONA TELEMETRIA URZĄDZENIA (100% LOKALNIE W PRZEGLĄDARCE)
@@ -63,7 +68,7 @@
     else if (/OPR\//i.test(ua) || /Opera/i.test(ua)) browser = 'Opera';
     else if (navigator.brave && typeof navigator.brave.isBrave === 'function') browser = 'Brave';
     else if (/Firefox\//i.test(ua)) browser = 'Firefox';
-    else if (/Chrome\//i.test(ua) || /CriOS/i.test(ua)) browser = 'Chrome';
+    else if (/Chrome\//i.test(ua) || /CriOS\//i.test(ua)) browser = 'Chrome';
     else if (/Safari\//i.test(ua)) browser = 'Safari';
 
     const scrW = (window.screen && window.screen.width) || window.innerWidth || 0;
@@ -75,7 +80,6 @@
 
     const cores = Number(navigator.hardwareConcurrency) || 0;
     const ramGb = Number(navigator.deviceMemory) || 0;
-    const touchPts = Number(navigator.maxTouchPoints) || 0;
 
     const isCoarse = Boolean(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
     const isMobile = isCoarse || vpW <= 900 || /Android|iPhone|iPad|Mobile/i.test(ua);
@@ -102,7 +106,6 @@
       coresLabel: cores ? `${cores} thr` : 'N/D',
       ramGb,
       ramLabel: ramGb ? `${ramGb} GB` : 'N/D',
-      touchPts,
       gpu,
       batteryLabel: 'AC / N/D',
       formFactor,
@@ -114,6 +117,15 @@
       online,
       netType
     };
+  }
+
+  function hashChunkHex(seed, str) {
+    let h = seed >>> 0;
+    for (let i = 0; i < str.length; i++) {
+      h ^= str.charCodeAt(i);
+      h = Math.imul(h, 0x01000193) >>> 0;
+    }
+    return h;
   }
 
   // =========================================================================
@@ -155,14 +167,14 @@
         to   { opacity: 1; transform: translateY(0) scale(1); }
       }
 
-      /* Główna kurtyna intro */
+      /* Kurtyna intro v3.0 */
       .bi-overlay {
         position: fixed;
         inset: 0;
         z-index: 99990;
         background:
-          radial-gradient(ellipse 68% 52% at 22% 38%, rgba(255, 130, 0, 0.16), transparent 68%),
-          radial-gradient(ellipse 56% 48% at 82% 62%, rgba(56, 189, 248, 0.11), transparent 66%),
+          radial-gradient(ellipse 68% 52% at 22% 38%, rgba(255, 130, 0, 0.17), transparent 68%),
+          radial-gradient(ellipse 56% 48% at 82% 62%, rgba(56, 189, 248, 0.12), transparent 66%),
           #05060a;
         color: #f3f4f6;
         font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
@@ -175,16 +187,30 @@
         overflow-x: hidden;
         user-select: none;
         opacity: 1;
-        transition: opacity 0.62s cubic-bezier(0.22, 1, 0.36, 1),
-                    transform 0.62s cubic-bezier(0.22, 1, 0.36, 1),
-                    filter 0.62s cubic-bezier(0.22, 1, 0.36, 1);
+        transition: opacity 0.64s cubic-bezier(0.22, 1, 0.36, 1),
+                    transform 0.64s cubic-bezier(0.22, 1, 0.36, 1),
+                    filter 0.64s cubic-bezier(0.22, 1, 0.36, 1);
       }
 
       .bi-overlay.is-leaving {
         opacity: 0;
-        transform: scale(1.03);
-        filter: blur(8px);
+        transform: scale(1.035);
+        filter: blur(9px) brightness(1.35);
         pointer-events: none;
+      }
+
+      /* Błysk CRT przy starcie i finale */
+      .bi-crt-flash {
+        position: fixed;
+        inset: 0;
+        z-index: 6;
+        pointer-events: none;
+        background: radial-gradient(circle at 35% 45%, rgba(255, 186, 92, 0.45), rgba(56, 189, 248, 0.12) 45%, transparent 72%);
+        opacity: 0;
+        transition: opacity 0.38s ease;
+      }
+      .bi-crt-flash.is-flash {
+        opacity: 1;
       }
 
       .bi-bg-canvas {
@@ -194,7 +220,7 @@
         height: 100%;
         pointer-events: none;
         z-index: 0;
-        opacity: 0.55;
+        opacity: 0.58;
       }
 
       .bi-grid-bg {
@@ -203,11 +229,11 @@
         z-index: 1;
         pointer-events: none;
         background-image:
-          linear-gradient(rgba(255, 130, 0, 0.045) 1px, transparent 1px),
-          linear-gradient(90deg, rgba(255, 130, 0, 0.045) 1px, transparent 1px);
+          linear-gradient(rgba(255, 130, 0, 0.048) 1px, transparent 1px),
+          linear-gradient(90deg, rgba(255, 130, 0, 0.048) 1px, transparent 1px);
         background-size: 38px 38px;
         mask-image: radial-gradient(ellipse 85% 80% at 50% 50%, #000 35%, transparent 100%);
-        animation: biGridDrift 14s linear infinite;
+        animation: biGridDrift 13s linear infinite;
       }
 
       @keyframes biGridDrift {
@@ -229,15 +255,15 @@
         );
       }
 
-      /* Górny pasek telemetrii */
+      /* Górny pasek telemetrii + sterowanie audio */
       .bi-topbar {
         position: relative;
-        z-index: 4;
+        z-index: 5;
         display: flex;
         align-items: center;
         justify-content: space-between;
         gap: 10px;
-        max-width: 1290px;
+        max-width: 1300px;
         width: 100%;
         margin: 0 auto;
         font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Consolas, monospace;
@@ -257,18 +283,24 @@
       .bi-top-right {
         display: flex;
         align-items: center;
-        gap: 10px;
+        gap: 8px;
         flex-shrink: 0;
       }
 
-      .bi-timer-pill {
-        padding: 4px 9px;
+      .bi-pill {
+        padding: 4px 8px;
         border-radius: 7px;
         border: 1px solid rgba(56, 189, 248, 0.28);
-        background: rgba(12, 16, 26, 0.82);
+        background: rgba(12, 16, 26, 0.84);
         color: #7dd3fc;
         font-weight: 700;
         font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
+
+      .bi-pill-fps {
+        border-color: rgba(34, 197, 94, 0.3);
+        color: #86efac;
       }
 
       .bi-pulse-dot {
@@ -278,7 +310,7 @@
         background: #ff8200;
         box-shadow: 0 0 12px #ff8200;
         flex-shrink: 0;
-        animation: biDotPulse 1.05s ease-in-out infinite;
+        animation: biDotPulse 1s ease-in-out infinite;
       }
 
       @keyframes biDotPulse {
@@ -289,8 +321,8 @@
       .bi-top-tag {
         padding: 3px 9px;
         border-radius: 999px;
-        border: 1px solid rgba(255, 130, 0, 0.4);
-        background: rgba(255, 130, 0, 0.12);
+        border: 1px solid rgba(255, 130, 0, 0.42);
+        background: rgba(255, 130, 0, 0.13);
         color: #ffb057;
         font-weight: 700;
         letter-spacing: 0.08em;
@@ -304,36 +336,66 @@
         text-overflow: ellipsis;
       }
 
-      .bi-skip-btn {
+      .bi-ctrl-btn {
         display: inline-flex;
         align-items: center;
-        gap: 7px;
-        padding: 6px 12px;
+        gap: 6px;
+        padding: 6px 11px;
         border-radius: 8px;
         border: 1px solid rgba(255, 255, 255, 0.16);
-        background: rgba(17, 19, 26, 0.86);
+        background: rgba(17, 19, 26, 0.88);
         color: #cbd5e1;
         font-family: inherit;
-        font-size: 0.72rem;
+        font-size: 0.71rem;
         font-weight: 600;
         cursor: pointer;
         flex-shrink: 0;
-        transition: border-color 0.18s ease, color 0.18s ease, background 0.18s ease;
+        transition: border-color 0.18s ease, color 0.18s ease, background 0.18s ease, box-shadow 0.18s ease;
       }
 
-      .bi-skip-btn:hover {
+      .bi-ctrl-btn svg {
+        width: 14px;
+        height: 14px;
+        stroke: currentColor;
+        stroke-width: 2;
+        fill: none;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        flex-shrink: 0;
+      }
+
+      .bi-ctrl-btn:hover {
         border-color: #ff8200;
         color: #ffffff;
         background: rgba(255, 130, 0, 0.16);
       }
 
-      .bi-skip-btn kbd {
+      .bi-ctrl-btn.is-audio-prompt {
+        border-color: #ff8200;
+        background: rgba(255, 130, 0, 0.22);
+        color: #fff3e0;
+        box-shadow: 0 0 18px rgba(255, 130, 0, 0.42);
+        animation: biAudioPromptPulse 1.4s ease-in-out infinite;
+      }
+
+      .bi-ctrl-btn.is-audio-on {
+        border-color: rgba(34, 197, 94, 0.48);
+        background: rgba(34, 197, 94, 0.14);
+        color: #bbf7d0;
+      }
+
+      @keyframes biAudioPromptPulse {
+        0%, 100% { box-shadow: 0 0 10px rgba(255, 130, 0, 0.35); }
+        50%      { box-shadow: 0 0 24px rgba(255, 130, 0, 0.72); }
+      }
+
+      .bi-ctrl-btn kbd {
         padding: 1px 5px;
         border-radius: 4px;
         border: 1px solid rgba(255, 255, 255, 0.16);
         background: rgba(0, 0, 0, 0.35);
         color: #94a3b8;
-        font-size: 0.65rem;
+        font-size: 0.64rem;
       }
 
       /* Centralna scena 2-kolumnowa */
@@ -341,7 +403,7 @@
         position: relative;
         z-index: 4;
         width: 100%;
-        max-width: 1260px;
+        max-width: 1270px;
         margin: auto;
         display: grid;
         grid-template-columns: minmax(320px, 1.04fr) 58px minmax(340px, 1.06fr);
@@ -349,13 +411,14 @@
         gap: 10px;
       }
 
-      /* --- LEWA STRONA: FLIPPER ZERO + OSCYLOSKOP + NAZWA --- */
+      /* --- LEWA STRONA: FLIPPER 3D TILT + LASER + OSCYLOSKOP FFT + NAZWA --- */
       .bi-left {
         display: flex;
         flex-direction: column;
         align-items: center;
-        gap: 15px;
+        gap: 14px;
         padding: 4px;
+        perspective: 1100px;
         animation: biSlideLeft 0.75s cubic-bezier(0.22, 1, 0.36, 1) both;
       }
 
@@ -367,16 +430,38 @@
       .bi-device-wrap {
         position: relative;
         width: 100%;
-        max-width: 472px;
+        max-width: 474px;
         aspect-ratio: 880 / 390;
-        filter: drop-shadow(0 24px 44px rgba(0, 0, 0, 0.75))
-                drop-shadow(0 0 38px rgba(255, 130, 0, 0.18));
-        animation: biFloatDevice 5.2s ease-in-out infinite;
+        transform-style: preserve-3d;
+        will-change: transform, filter;
+        filter: drop-shadow(0 24px 44px rgba(0, 0, 0, 0.76))
+                drop-shadow(0 0 38px rgba(255, 130, 0, 0.2));
       }
 
-      @keyframes biFloatDevice {
-        0%, 100% { transform: translateY(0px) rotate(0deg); }
-        50%      { transform: translateY(-5px) rotate(-0.4deg); }
+      /* Laserowa wiązka skanująca obudowę Flippera */
+      .bi-laser-sweep {
+        position: absolute;
+        top: 6%;
+        bottom: 6%;
+        left: -6%;
+        width: 4px;
+        border-radius: 4px;
+        background: linear-gradient(180deg, transparent, #ff9a2e 20%, #ffffff 50%, #38bdf8 80%, transparent);
+        box-shadow: 0 0 18px 4px rgba(255, 130, 0, 0.7), 0 0 30px rgba(56, 189, 248, 0.5);
+        opacity: 0;
+        pointer-events: none;
+        z-index: 4;
+      }
+
+      .bi-device-wrap.is-scanning .bi-laser-sweep {
+        animation: biLaserRun 1.55s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+      }
+
+      @keyframes biLaserRun {
+        0%   { left: 2%; opacity: 0; }
+        12%  { opacity: 1; }
+        88%  { opacity: 1; }
+        100% { left: 97%; opacity: 0; }
       }
 
       .bi-device-svg {
@@ -402,7 +487,7 @@
       }
       .bi-device-wrap.is-rf-on .bi-bt-waves {
         opacity: 1;
-        animation: biRfPulse 1.25s ease-in-out infinite;
+        animation: biRfPulse 1.15s ease-in-out infinite;
       }
 
       @keyframes biRfPulse {
@@ -411,10 +496,10 @@
       }
 
       .bi-dpad-arm {
-        transition: filter 0.14s ease, opacity 0.14s ease;
+        transition: filter 0.12s ease;
       }
       .bi-dpad-arm.is-press {
-        filter: brightness(0.84) drop-shadow(0 0 6px rgba(255, 130, 0, 0.75));
+        filter: brightness(0.82) drop-shadow(0 0 7px rgba(255, 130, 0, 0.85));
       }
 
       .bi-lcd {
@@ -428,13 +513,13 @@
         pointer-events: none;
       }
 
-      /* Panel oscyloskopu HID / RF */
+      /* Panel oscyloskopu FFT / HID / RF */
       .bi-osc-box {
         width: 100%;
-        max-width: 472px;
+        max-width: 474px;
         border-radius: 10px;
-        background: rgba(10, 12, 18, 0.88);
-        border: 1px solid rgba(255, 130, 0, 0.25);
+        background: rgba(10, 12, 18, 0.9);
+        border: 1px solid rgba(255, 130, 0, 0.28);
         padding: 7px 11px 8px;
         display: flex;
         flex-direction: column;
@@ -446,8 +531,9 @@
         display: flex;
         align-items: center;
         justify-content: space-between;
+        gap: 8px;
         font-family: 'JetBrains Mono', ui-monospace, monospace;
-        font-size: 0.65rem;
+        font-size: 0.64rem;
         color: #8b95a8;
         text-transform: uppercase;
         letter-spacing: 0.08em;
@@ -460,7 +546,7 @@
 
       .bi-osc-canvas {
         width: 100%;
-        height: 44px;
+        height: 52px;
         display: block;
         border-radius: 6px;
         background: #06080d;
@@ -473,14 +559,14 @@
         align-items: center;
         gap: 5px;
         width: 100%;
-        max-width: 480px;
+        max-width: 486px;
       }
 
       .bi-kicker {
         font-family: 'JetBrains Mono', ui-monospace, monospace;
-        font-size: 0.7rem;
+        font-size: 0.69rem;
         font-weight: 700;
-        letter-spacing: 0.22em;
+        letter-spacing: 0.2em;
         text-transform: uppercase;
         color: #ff9a2e;
         opacity: 0;
@@ -516,7 +602,7 @@
 
       .bi-sub {
         margin: 0;
-        font-size: 0.81rem;
+        font-size: 0.8rem;
         color: #98a2b5;
         opacity: 0;
         transition: opacity 0.5s ease 0.14s;
@@ -538,9 +624,9 @@
         padding: 6px 10px;
         border-radius: 8px;
         border: 1px solid rgba(255, 255, 255, 0.08);
-        background: rgba(15, 18, 26, 0.76);
+        background: rgba(15, 18, 26, 0.78);
         font-family: 'JetBrains Mono', ui-monospace, monospace;
-        font-size: 0.68rem;
+        font-size: 0.67rem;
         color: #64748b;
         transition: all 0.3s cubic-bezier(0.22, 1, 0.36, 1);
       }
@@ -574,7 +660,7 @@
         box-shadow: 0 0 9px #22c55e;
       }
 
-      /* --- ŚRODEK: SZYNA DANYCH HID --- */
+      /* --- ŚRODEK: DWUKIERUNKOWA SZYNA DANYCH --- */
       .bi-bus {
         display: flex;
         align-items: center;
@@ -588,9 +674,9 @@
         overflow: visible;
       }
 
-      .bi-bus-pkt   { animation: biPacketFlow 0.85s linear infinite; }
-      .bi-bus-pkt-2 { animation: biPacketFlow 0.85s linear 0.42s infinite; }
-      .bi-bus-pkt-3 { animation: biPacketFlowRev 1.1s linear 0.2s infinite; }
+      .bi-bus-pkt   { animation: biPacketFlow 0.82s linear infinite; }
+      .bi-bus-pkt-2 { animation: biPacketFlow 0.82s linear 0.41s infinite; }
+      .bi-bus-pkt-3 { animation: biPacketFlowRev 1.08s linear 0.2s infinite; }
 
       @keyframes biPacketFlow {
         0%   { transform: translateX(0); opacity: 0; }
@@ -611,8 +697,8 @@
         border: 1px solid rgba(255, 130, 0, 0.38);
         border-radius: 14px;
         box-shadow:
-          0 24px 60px rgba(0, 0, 0, 0.8),
-          0 0 42px -18px rgba(255, 130, 0, 0.36),
+          0 24px 60px rgba(0, 0, 0, 0.82),
+          0 0 42px -18px rgba(255, 130, 0, 0.38),
           inset 0 1px 0 rgba(255, 196, 128, 0.14);
         overflow: hidden;
         display: flex;
@@ -663,12 +749,17 @@
         align-items: center;
         gap: 9px;
         color: #8b95a8;
-        font-size: 0.67rem;
+        font-size: 0.66rem;
         flex-shrink: 0;
       }
 
       .bi-tx-bytes {
         color: #7dd3fc;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .bi-crc-tag {
+        color: #a78bfa;
         font-variant-numeric: tabular-nums;
       }
 
@@ -744,7 +835,7 @@
       /* Log terminala */
       .bi-term-body {
         padding: 11px 14px;
-        height: 226px;
+        height: 232px;
         overflow: hidden;
         font-family: 'JetBrains Mono', ui-monospace, Consolas, monospace;
         font-size: 0.72rem;
@@ -775,6 +866,7 @@
       .bi-tag-b { color: #38bdf8; font-weight: 700; margin-right: 6px; }
       .bi-tag-h { color: #c084fc; font-weight: 700; margin-right: 6px; }
       .bi-tag-t { color: #2dd4bf; font-weight: 700; margin-right: 6px; }
+      .bi-tag-a { color: #f472b6; font-weight: 700; margin-right: 6px; }
       .bi-ok    { color: #22c55e; font-weight: 700; }
       .bi-warn  { color: #f59e0b; font-weight: 700; }
       .bi-dim   { color: #8b9ab2; }
@@ -899,7 +991,7 @@
         position: relative;
         z-index: 4;
         width: 100%;
-        max-width: 1290px;
+        max-width: 1300px;
         margin: 0 auto;
         display: flex;
         flex-direction: column;
@@ -954,7 +1046,8 @@
           gap: 9px;
         }
         .bi-top-host,
-        .bi-timer-pill {
+        .bi-pill,
+        .bi-crc-tag {
           display: none;
         }
         .bi-stage {
@@ -977,7 +1070,7 @@
           max-width: 360px;
         }
         .bi-osc-canvas {
-          height: 30px;
+          height: 36px;
         }
         .bi-sub {
           font-size: 0.74rem;
@@ -1089,7 +1182,6 @@
         <rect x="35" y="33" width="808" height="326" rx="39" fill="none" stroke="rgba(255,255,255,0.65)" stroke-width="1.2"/>
         <rect x="26" y="114" width="14" height="162" rx="6" fill="url(#biIrGrad)" stroke="#471016" stroke-width="1.2"/>
 
-        <!-- Fale RF / Bluetooth po prawej stronie -->
         <g class="bi-bt-waves" stroke="#38bdf8" stroke-width="3" stroke-linecap="round" fill="none">
           <path d="M858 168 a26 26 0 0 1 0 54"/>
           <path d="M866 150 a42 42 0 0 1 0 90" opacity="0.62"/>
@@ -1118,7 +1210,6 @@
           <circle cx="56" cy="74" r="1.8" fill="#ffffff" opacity="0.8"/>
         </g>
 
-        <!-- D-Pad z indywidualnymi klasami do animacji wciskania -->
         <circle cx="702" cy="182" r="102" fill="url(#biDpadWell)" stroke="#aeb9c9" stroke-width="2"/>
         <circle cx="702" cy="182" r="95" fill="none" stroke="rgba(255,255,255,0.75)" stroke-width="1.4"/>
         <g>
@@ -1163,12 +1254,12 @@
   }
 
   // =========================================================================
-  // 4. TŁO HEX / PAKIETÓW (60 FPS) + OSCYLOSKOP HID/RF + 5-FAZOWY EKRAN LCD
+  // 4. TŁO HEX / PAKIETÓW (60 FPS) + WIDMO FFT + 5-FAZOWY EKRAN LCD
   // =========================================================================
   function initBgHexCanvas(canvas) {
-    if (!canvas) return () => {};
+    if (!canvas) return { drawFrame: () => {}, destroy: () => {} };
     const ctx = canvas.getContext('2d');
-    const HEX = ['0x00', '0x4A', '0xFF', 'HID', 'BLE', 'USB', 'TX', 'ACK', '0x1C', '0x6D', 'OK', 'LF'];
+    const HEX = ['0x00', '0x4A', '0xFF', 'HID', 'BLE', 'USB', 'TX', 'ACK', 'FFT', 'OS', 'QR', 'CRC'];
     let cols = [];
     let w = 0;
     let h = 0;
@@ -1181,32 +1272,34 @@
       canvas.height = Math.floor(h * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-      const count = Math.min(34, Math.max(12, Math.floor(w / 46)));
+      const count = Math.min(36, Math.max(12, Math.floor(w / 44)));
       cols = Array.from({ length: count }, (_, i) => ({
         x: (i + 0.5) * (w / count) + (Math.random() - 0.5) * 14,
         y: Math.random() * h,
-        spd: 0.45 + Math.random() * 0.9,
+        spd: 0.48 + Math.random() * 0.92,
         alpha: 0.08 + Math.random() * 0.16,
         tok: HEX[Math.floor(Math.random() * HEX.length)],
-        cyan: Math.random() < 0.32
+        cyan: Math.random() < 0.34
       }));
     }
 
     resize();
     window.addEventListener('resize', resize);
 
-    function drawFrame() {
+    function drawFrame(bassBoost = 0) {
       ctx.clearRect(0, 0, w, h);
       ctx.font = '600 11px "JetBrains Mono", Consolas, monospace';
+      const spdMult = 1 + bassBoost * 1.4;
       for (const c of cols) {
-        c.y += c.spd;
+        c.y += c.spd * spdMult;
         if (c.y > h + 20) {
           c.y = -18;
           c.tok = HEX[Math.floor(Math.random() * HEX.length)];
         }
+        const a = Math.min(0.45, c.alpha + bassBoost * 0.14);
         ctx.fillStyle = c.cyan
-          ? `rgba(56, 189, 248, ${c.alpha})`
-          : `rgba(255, 130, 0, ${c.alpha})`;
+          ? `rgba(56, 189, 248, ${a})`
+          : `rgba(255, 130, 0, ${a})`;
         ctx.fillText(c.tok, c.x, c.y);
       }
     }
@@ -1217,12 +1310,12 @@
     };
   }
 
-  function renderOscilloscope(canvas, elapsedMs, intensity, isReady) {
+  function renderFftOscilloscope(canvas, elapsedMs, levels, isReady) {
     if (!canvas) return;
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     const rect = canvas.getBoundingClientRect();
-    const w = Math.max(200, Math.round(rect.width || 420));
-    const h = Math.max(28, Math.round(rect.height || 44));
+    const w = Math.max(200, Math.round(rect.width || 440));
+    const h = Math.max(32, Math.round(rect.height || 52));
     if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
       canvas.width = Math.round(w * dpr);
       canvas.height = Math.round(h * dpr);
@@ -1233,41 +1326,60 @@
     ctx.scale(dpr, dpr);
     ctx.clearRect(0, 0, w, h);
 
-    // Linia środkowa
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.07)';
+    // Subtelna siatka analizatora
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.06)';
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(0, h / 2);
     ctx.lineTo(w, h / 2);
     ctx.stroke();
 
-    const amp = isReady ? h * 0.16 : h * (0.18 + intensity * 0.24);
-    const t = elapsedMs * 0.0065;
+    const barCount = 32;
+    const gap = 3;
+    const barW = Math.max(3, (w - gap * (barCount + 1)) / barCount);
 
-    // Fala 1 (pomarańczowa / zielona po gotowości)
-    ctx.strokeStyle = isReady ? '#22c55e' : '#ff8200';
-    ctx.lineWidth = 1.8;
-    ctx.beginPath();
-    for (let x = 0; x <= w; x += 3) {
-      const env = Math.sin((x / w) * Math.PI);
-      const y = h / 2 + (
-        Math.sin(x * 0.045 + t) * 0.65 +
-        Math.sin(x * 0.11 - t * 1.7) * 0.35
-      ) * amp * env;
-      if (x === 0) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
+    // 1. Słupki widma FFT (realne z Web Audio lub proceduralne przy ciszy)
+    for (let i = 0; i < barCount; i++) {
+      let norm = 0;
+      if (levels && levels.active && levels.freq) {
+        const bin = Math.min(levels.freq.length - 1, Math.floor(i * 2.1));
+        norm = levels.freq[bin] / 255;
+      } else {
+        const wave = 0.22 + 0.52 * Math.abs(Math.sin(elapsedMs * 0.0055 + i * 0.42)) * Math.sin(((i + 0.5) / barCount) * Math.PI);
+        norm = isReady ? wave * 0.45 : wave;
+      }
+
+      const bh = Math.max(3, Math.round(norm * (h - 8)));
+      const x = gap + i * (barW + gap);
+      const y = h - bh - 2;
+      ctx.fillStyle = isReady
+        ? `rgba(34, 197, 94, ${0.28 + norm * 0.45})`
+        : (i % 4 === 0 ? `rgba(56, 189, 248, ${0.28 + norm * 0.48})` : `rgba(255, 130, 0, ${0.22 + norm * 0.46})`);
+      ctx.fillRect(x, y, barW, bh);
     }
-    ctx.stroke();
 
-    // Fala 2 (cyjanowa — pakiety USB/BLE)
-    ctx.strokeStyle = 'rgba(56, 189, 248, 0.72)';
-    ctx.lineWidth = 1.25;
+    // 2. Linia fali (realna z AnalyserNode albo podwójna fala HID/RF)
+    ctx.strokeStyle = isReady ? '#4ade80' : '#ff9a2e';
+    ctx.lineWidth = 1.7;
     ctx.beginPath();
-    for (let x = 0; x <= w; x += 4) {
-      const env = Math.sin((x / w) * Math.PI);
-      const y = h / 2 + Math.cos(x * 0.068 - t * 1.35) * (amp * 0.62) * env;
-      if (x === 0) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
+    if (levels && levels.active && levels.wave) {
+      const len = levels.wave.length;
+      for (let i = 0; i < len; i += 2) {
+        const x = (i / (len - 1)) * w;
+        const v = (levels.wave[i] - 128) / 128;
+        const y = h / 2 + v * (h * 0.46);
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+    } else {
+      const t = elapsedMs * 0.0068;
+      const amp = isReady ? h * 0.14 : h * 0.34;
+      for (let x = 0; x <= w; x += 3) {
+        const env = Math.sin((x / w) * Math.PI);
+        const y = h / 2 + (Math.sin(x * 0.045 + t) * 0.65 + Math.sin(x * 0.11 - t * 1.7) * 0.35) * amp * env;
+        if (x === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
     }
     ctx.stroke();
 
@@ -1300,7 +1412,7 @@
     }
   }
 
-  function renderIntroLcdFrame(canvas, elapsedMs, totalMs, pct, activeModule, tel) {
+  function renderIntroLcdFrame(canvas, elapsedMs, totalMs, pct, activeModule, tel, levels) {
     if (!canvas) return;
     const dpr = Math.min(3, Math.max(2, window.devicePixelRatio || 2));
     const tw = Math.round(LCD_W * dpr);
@@ -1315,13 +1427,22 @@
     ctx.scale(dpr, dpr);
 
     const ratio = elapsedMs / Math.max(1, totalMs);
-    const powerOn = Math.min(1, elapsedMs / 420);
-    const flicker = elapsedMs < 360 ? (Math.sin(elapsedMs * 0.085) > -0.35 ? powerOn : 0.24) : 1;
+    const powerOn = Math.min(1, elapsedMs / 400);
+    const flicker = elapsedMs < 350 ? (Math.sin(elapsedMs * 0.09) > -0.35 ? powerOn : 0.22) : 1;
 
     ctx.fillStyle = '#140c04';
     ctx.fillRect(0, 0, LCD_W, LCD_H);
 
-    ctx.globalAlpha = Math.max(0.08, flicker);
+    // Pozioma linia zapłonu CRT w pierwszych 220 ms
+    if (elapsedMs < 220) {
+      const lineW = Math.round((elapsedMs / 220) * LCD_W);
+      ctx.fillStyle = '#ffbe5c';
+      ctx.fillRect((LCD_W - lineW) / 2, LCD_H / 2 - 4, lineW, 8);
+      ctx.restore();
+      return;
+    }
+
+    ctx.globalAlpha = Math.max(0.1, flicker);
     const bg = ctx.createRadialGradient(LCD_W * 0.5, LCD_H * 0.45, 22, LCD_W * 0.5, LCD_H * 0.5, LCD_W * 0.72);
     bg.addColorStop(0, '#ffa828');
     bg.addColorStop(0.65, '#ff8b08');
@@ -1335,6 +1456,7 @@
     for (let y = 0; y < LCD_H; y += 4) ctx.fillRect(0, y, LCD_W, 1);
 
     const dark = '#1a0d00';
+    const bass = levels && levels.active ? levels.bass : 0;
 
     if (ratio < 0.14) {
       // FAZA 1: Bootloader & POST
@@ -1343,17 +1465,17 @@
       ctx.font = '700 24px "JetBrains Mono", Consolas, monospace';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('MECEPY · BADUSB v2.1', LCD_W * 0.5, 128);
+      ctx.fillText('MECEPY · BADUSB v3.0', LCD_W * 0.5, 128);
 
       ctx.font = '600 16px "JetBrains Mono", Consolas, monospace';
-      ctx.fillText('FLIPPER ZERO HID BOOTLOADER', LCD_W * 0.5, 162);
+      ctx.fillText('VIRTUAL FLIPPER OS + HID BOOT', LCD_W * 0.5, 162);
 
-      const scanX = ((elapsedMs * 0.52) % (LCD_W - 80)) + 40;
+      const scanX = ((elapsedMs * 0.54) % (LCD_W - 80)) + 40;
       ctx.fillRect(40, 200, LCD_W - 80, 4);
       ctx.fillRect(scanX - 28, 194, 56, 16);
       ctx.textAlign = 'left';
     } else if (ratio < 0.34) {
-      // FAZA 2: Skanowanie sprzętu i środowiska hosta
+      // FAZA 2: Skanowanie sprzętu i hosta
       ctx.fillStyle = dark;
       ctx.fillRect(0, 0, LCD_W, 38);
       ctx.fillStyle = '#ffa020';
@@ -1376,25 +1498,25 @@
       ctx.lineWidth = 2.5;
       ctx.strokeRect(20, 220, LCD_W - 40, 18);
       ctx.fillRect(24, 224, Math.round(((LCD_W - 48) * pct) / 100), 10);
-    } else if (ratio < 0.52) {
-      // FAZA 3: Kalibracja USB-C + Radio BLE (fala na LCD)
+    } else if (ratio < 0.50) {
+      // FAZA 3: Kalibracja USB-C + Radio BLE + Audio DSP
       ctx.fillStyle = dark;
       ctx.fillRect(0, 0, LCD_W, 38);
       ctx.fillStyle = '#ffa020';
       ctx.font = '700 18px "JetBrains Mono", Consolas, monospace';
       ctx.textBaseline = 'middle';
-      ctx.fillText('CALIBRATING USB / BLE HID', 14, 20);
+      ctx.fillText('CALIBRATING RF / AUDIO DSP', 14, 20);
       ctx.textAlign = 'right';
-      ctx.fillText('2.4GHz', LCD_W - 14, 20);
+      ctx.fillText('433/2.4G', LCD_W - 14, 20);
       ctx.textAlign = 'left';
 
-      // Mini-oscyloskop pikselowy na ekranie Flippera
       ctx.strokeStyle = dark;
       ctx.lineWidth = 3;
       ctx.strokeRect(18, 54, LCD_W - 36, 108);
       ctx.fillStyle = dark;
+      const amp = 26 + bass * 18;
       for (let x = 26; x < LCD_W - 26; x += 8) {
-        const yOff = Math.round(Math.sin(x * 0.055 + elapsedMs * 0.012) * 32);
+        const yOff = Math.round(Math.sin(x * 0.055 + elapsedMs * 0.012) * amp);
         ctx.fillRect(x, 106 + yOff, 5, 5);
       }
 
@@ -1402,16 +1524,16 @@
       ctx.fillText(`ACTIVE: ${activeModule}`, 20, 188);
       ctx.strokeRect(18, 208, LCD_W - 36, 24);
       ctx.fillRect(23, 213, Math.round(((LCD_W - 46) * pct) / 100), 14);
-    } else if (ratio < 0.89) {
-      // FAZA 4: Wstrzykiwanie 5 modułów v2.0 + 30 bloków
+    } else if (ratio < 0.90) {
+      // FAZA 4: Kompilacja modułów v3.0
       ctx.fillStyle = dark;
       ctx.fillRect(0, 0, LCD_W, 38);
       ctx.fillStyle = '#ffa020';
       ctx.font = '700 18px "JetBrains Mono", Consolas, monospace';
       ctx.textBaseline = 'middle';
-      ctx.fillText('BADKB · COMPILING STUDIO', 14, 20);
+      ctx.fillText('BADKB · COMPILING v3.0', 14, 20);
 
-      const hexAddr = '0x' + Math.floor(0x0200 + pct * 82.6).toString(16).toUpperCase().padStart(4, '0');
+      const hexAddr = '0x' + Math.floor(0x0300 + pct * 84.2).toString(16).toUpperCase().padStart(4, '0');
       ctx.textAlign = 'right';
       ctx.fillText(hexAddr, LCD_W - 14, 20);
       ctx.textAlign = 'left';
@@ -1426,11 +1548,15 @@
       ctx.font = '700 19px "JetBrains Mono", Consolas, monospace';
       ctx.fillText(`> ${activeModule}`, 28, 110);
 
+      // 16 słupków FFT zsynchronizowanych z muzyką
       ctx.fillStyle = dark;
       for (let i = 0; i < 16; i++) {
-        const wave = 0.2 + 0.8 * Math.abs(Math.sin(elapsedMs * 0.009 + i * 0.62));
-        const bh = Math.round(wave * 24);
-        ctx.fillRect(18 + i * 30, 168 - bh, 20, bh);
+        let wave = 0.2 + 0.8 * Math.abs(Math.sin(elapsedMs * 0.009 + i * 0.62));
+        if (levels && levels.active && levels.freq) {
+          wave = Math.max(0.16, levels.freq[Math.min(levels.freq.length - 1, i * 4)] / 255);
+        }
+        const bh = Math.round(wave * 26);
+        ctx.fillRect(18 + i * 30, 170 - bh, 20, bh);
       }
 
       ctx.strokeStyle = dark;
@@ -1440,7 +1566,7 @@
       ctx.fillRect(23, 189, Math.round(((LCD_W - 46) * pct) / 100), 16);
 
       ctx.font = '700 15px "JetBrains Mono", Consolas, monospace';
-      ctx.fillText(`30 BLOCKS · /ext/badusb/`, 18, 232);
+      ctx.fillText('30 BLOCKS · FLIPPER OS · 40ms', 18, 232);
       ctx.textAlign = 'right';
       ctx.fillText(`${Math.round(pct)}%`, LCD_W - 18, 232);
       ctx.textAlign = 'left';
@@ -1451,7 +1577,7 @@
       ctx.fillStyle = '#ffa020';
       ctx.font = '700 18px "JetBrains Mono", Consolas, monospace';
       ctx.textBaseline = 'middle';
-      ctx.fillText('MECEPY · BADUSB v2.1', 14, 20);
+      ctx.fillText('MECEPY · BADUSB v3.0', 14, 20);
       ctx.textAlign = 'right';
       ctx.fillText('100%', LCD_W - 14, 20);
       ctx.textAlign = 'left';
@@ -1465,8 +1591,8 @@
 
       ctx.fillStyle = dark;
       ctx.font = '700 17px "JetBrains Mono", Consolas, monospace';
-      ctx.fillText(`${tel.os.toUpperCase()} · ${tel.browser.toUpperCase()} · ${tel.formFactor}`, LCD_W * 0.5, 170);
-      ctx.fillText('30 BLOCKS · WEB SERIAL · /ext/badusb/', LCD_W * 0.5, 206);
+      ctx.fillText('BY MECEPY STUDIO · /ext/badusb/', LCD_W * 0.5, 170);
+      ctx.fillText(`${tel.os.toUpperCase()} · ${tel.browser.toUpperCase()} · ${tel.formFactor}`, LCD_W * 0.5, 206);
       ctx.textAlign = 'left';
     }
 
@@ -1484,7 +1610,7 @@
   // =========================================================================
   // 5. EFEKT DEKODOWANIA TYTUŁU (TEXT SCRAMBLE)
   // =========================================================================
-  function scrambleReveal(el, finalText, durationMs = 780) {
+  function scrambleReveal(el, finalText, durationMs = 880) {
     if (!el) return;
     const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/#*_';
     const start = performance.now();
@@ -1507,7 +1633,7 @@
   }
 
   // =========================================================================
-  // 6. DYNAMICZNA OŚ CZASU (13 ZDARZEŃ SKALOWANYCH DO WYLOSOWANEGO CZASU)
+  // 6. DYNAMICZNA OŚ CZASU v3.0 (15 ZDARZEŃ Z SYNCHRONIZACJĄ AUDIO I TYPEWRITER)
   // =========================================================================
   function buildTimeline(totalDurationMs, tel) {
     const atPct = (p) => Math.round(totalDurationMs * p);
@@ -1517,128 +1643,142 @@
 
     return [
       {
-        at: atPct(0.025),
+        at: atPct(0.02),
         phase: 'Podłączanie Flipper Zero przez port USB-C...',
         module: 'USB-C HID',
         led: '#f59e0b',
         dpad: 'ok',
+        sfx: 'plug',
         action: 'plug',
-        lineHtml: '<span class="bi-prmt">&gt;:</span><span class="bi-cmd">loader open BadKB --studio v2.1</span>'
+        typeCmd: 'loader open BadKB --studio v3.0 --audio-dsp'
       },
       {
-        at: atPct(0.095),
+        at: atPct(0.09),
         phase: `Wykrywanie hosta: ${tel.os} / ${tel.browser}...`,
         module: `${tel.os.toUpperCase()} HOST`,
         led: '#ff8200',
         dpad: 'right',
+        sfx: 'beep',
         action: 'brand',
         telIds: [0],
         lineHtml: `<span class="bi-tag-t">[HOST]</span><span class="bi-cmd">${escHtml(tel.os)}</span> <span class="bi-dim">/ ${escHtml(tel.browser)} · ${escHtml(tel.formFactor)}</span>`
       },
       {
-        at: atPct(0.17),
-        phase: `Skanowanie wyświetlacza (${tel.screenRes} @${tel.dpr}x) i sprzętu...`,
+        at: atPct(0.16),
+        phase: `Skanowanie wyświetlacza (${tel.screenRes} @${tel.dpr}x) i CPU...`,
         module: `DISP ${tel.screenRes}`,
         led: '#38bdf8',
         dpad: 'down',
+        sfx: 'dpad',
+        action: 'laser',
         telIds: [1, 2],
         lineHtml: `<span class="bi-tag-t">[SYS]</span><span class="bi-cmd">${escHtml(tel.screenRes)} @${tel.dpr}x</span> <span class="bi-dim">· CPU: ${escHtml(tel.coresLabel)} · RAM: ${escHtml(tel.ramLabel)}</span>`
       },
       {
-        at: atPct(0.245),
-        phase: `Odczyt GPU (${tel.gpu}) i parametrów lokalnych...`,
+        at: atPct(0.23),
+        phase: `Odczyt GPU (${tel.gpu}) i strefy ${tel.tz}...`,
         module: 'GPU / TELEMETRY',
         led: '#ff8200',
         dpad: 'right',
+        sfx: 'dpad',
         telIds: [3],
         lineHtml: `<span class="bi-tag-t">[GPU]</span><span class="bi-cmd">${escHtml(tel.gpu)}</span> <span class="bi-dim">· ${escHtml(tel.colorDepth)} · ${escHtml(tel.lang)}</span>`
       },
       {
-        at: atPct(0.32),
-        phase: 'Sprawdzanie interfejsu Web Serial API i połączenia sieciowego...',
+        at: atPct(0.30),
+        phase: 'Sprawdzanie Web Serial API i parametrów sieci...',
         module: tel.serialOk ? 'WEB SERIAL OK' : 'OFFLINE EXPORT',
         led: '#38bdf8',
         dpad: 'ok',
+        sfx: 'mod0',
         telIds: [4, 5],
         action: 'bp-hud',
         lineHtml: `<span class="bi-tag-h">[IO]</span><span class="bi-dim">Sieć ${escHtml(tel.netType)} · USB CDC</span> ${serialTag}`
       },
       {
-        at: atPct(0.40),
-        phase: 'Kalibracja radia Bluetooth BLE (BT_ID / BLE_ID)...',
-        module: 'BLE 2.4GHz CAL',
+        at: atPct(0.37),
+        phase: 'Kalibracja radia Sub-GHz / BLE oraz syntezatora audio...',
+        module: 'RF + AUDIO DSP',
         led: '#38bdf8',
         dpad: 'up',
+        sfx: 'dpad',
         action: 'rf-on',
-        lineHtml: '<span class="bi-prmt">&gt;:</span><span class="bi-cmd">bt hid calibrate --profile BadKB --tx-ok</span>'
+        typeCmd: 'bt hid calibrate --profile BadKB --fft-sync'
       },
       {
-        at: atPct(0.48),
-        phase: 'Montowanie katalogu /ext/badusb/ na karcie microSD...',
-        module: '/ext/badusb/',
+        at: atPct(0.45),
+        phase: 'Montowanie katalogu /ext/badusb/ i generatora QR/Share...',
+        module: 'badusb-narzedzia.js',
         led: '#ff8200',
         dpad: 'down',
-        lineHtml: '<span class="bi-tag-h">[SD]</span><span class="bi-dim">Zamontowano</span> <span class="bi-cmd">/ext/badusb/</span> <span class="bi-ok">[UTF-8 LF]</span>'
-      },
-      {
-        at: atPct(0.55),
-        phase: 'Kompilowanie grafiki wektorowej HiDPI (55+ ikon)...',
-        module: 'badusb-grafika.js',
-        led: '#ff8200',
-        dpad: 'right',
+        sfx: 'mod1',
         chip: { idx: 0, state: 'active' },
-        lineHtml: '<span class="bi-tag-b">[BUILD]</span><span class="bi-cmd">badusb-grafika.js</span> <span class="bi-dim">→ SVG 55+ ikon + LCD 512×256</span>'
+        lineHtml: '<span class="bi-tag-a">[AUDIO]</span><span class="bi-cmd">badusb-audio.js</span> + <span class="bi-cmd">badusb-narzedzia.js</span> <span class="bi-dim">→ FFT, QR, Tooltips</span> <span class="bi-ok">[OK]</span>'
       },
       {
-        at: atPct(0.63),
-        phase: 'Ładowanie 12 Smart Blocks i 18 bloków DuckyScript...',
-        module: 'badusb-dane.js',
+        at: atPct(0.53),
+        phase: 'Kompilowanie grafiki HiDPI i Virtual Flipper OS...',
+        module: 'badusb-flipper-os.js',
         led: '#38bdf8',
-        dpad: 'down',
+        dpad: 'right',
+        sfx: 'mod2',
         chip: { idx: 0, state: 'done' },
         chip2: { idx: 1, state: 'active' },
-        action: 'bp-col1',
-        lineHtml: '<span class="bi-tag-b">[BUILD]</span><span class="bi-cmd">badusb-dane.js</span> <span class="bi-dim">→ 12 Smart Blocks + 18 HID</span> <span class="bi-ok">[OK]</span>'
+        lineHtml: '<span class="bi-tag-b">[BUILD]</span><span class="bi-cmd">badusb-grafika.js</span> + <span class="bi-cmd">badusb-flipper-os.js</span> <span class="bi-dim">→ Interaktywny OS</span> <span class="bi-ok">[OK]</span>'
       },
       {
-        at: atPct(0.71),
-        phase: 'Uruchamianie kompilatora, ustawień kafelków i audytora...',
-        module: 'badusb-silnik.js',
+        at: atPct(0.61),
+        phase: 'Ładowanie 12 Smart Blocks, 18 bloków HID i opisów...',
+        module: 'badusb-dane.js',
         led: '#ff8200',
+        dpad: 'down',
+        sfx: 'mod3',
+        action: 'bp-col1',
+        lineHtml: '<span class="bi-tag-b">[BUILD]</span><span class="bi-cmd">badusb-dane.js</span> <span class="bi-dim">→ 30 bloków + Karty pomocy (40 ms)</span> <span class="bi-ok">[OK]</span>'
+      },
+      {
+        at: atPct(0.69),
+        phase: 'Uruchamianie kompilatora, zmiennych {{VAR}} i audytora CRC...',
+        module: 'badusb-silnik.js',
+        led: '#38bdf8',
         dpad: 'ok',
+        sfx: 'mod4',
         chip: { idx: 1, state: 'done' },
         chip2: { idx: 2, state: 'active' },
         action: 'bp-col2',
-        lineHtml: '<span class="bi-tag-b">[BUILD]</span><span class="bi-cmd">badusb-silnik.js</span> <span class="bi-dim">→ Smart Compiler + Audytor</span> <span class="bi-ok">[OK]</span>'
+        lineHtml: '<span class="bi-tag-b">[BUILD]</span><span class="bi-cmd">badusb-silnik.js</span> <span class="bi-dim">→ Zmienne + Multi-OS + Znak wodny CRC</span> <span class="bi-ok">[OK]</span>'
       },
       {
-        at: atPct(0.785),
-        phase: 'Inicjalizacja mostu USB Web Serial (badusb-serial.js)...',
+        at: atPct(0.77),
+        phase: 'Inicjalizacja mostu USB Web Serial (bateria + microSD)...',
         module: 'badusb-serial.js',
-        led: '#38bdf8',
+        led: '#ff8200',
         dpad: 'left',
+        sfx: 'mod5',
         chip: { idx: 2, state: 'done' },
         chip2: { idx: 3, state: 'active' },
-        lineHtml: '<span class="bi-tag-b">[BUILD]</span><span class="bi-cmd">badusb-serial.js</span> <span class="bi-dim">→ USB CDC storage write_chunk</span> <span class="bi-ok">[OK]</span>'
+        lineHtml: '<span class="bi-tag-b">[BUILD]</span><span class="bi-cmd">badusb-serial.js</span> <span class="bi-dim">→ Quick Flash + power/storage info</span> <span class="bi-ok">[OK]</span>'
       },
       {
-        at: atPct(0.855),
+        at: atPct(0.84),
         phase: 'Składanie edytora, trybu mobilnego i motywów MECEPY...',
         module: 'badusb-ui.js',
-        led: '#ff8200',
+        led: '#38bdf8',
         dpad: 'ok',
+        sfx: 'dpad',
         chip: { idx: 3, state: 'done' },
         action: 'bp-col3',
-        lineHtml: '<span class="bi-tag-b">[BUILD]</span><span class="bi-cmd">badusb-ui.js</span> <span class="bi-dim">→ Edytor + Mobile Nav + 208 Motywów</span> <span class="bi-ok">[OK]</span>'
+        lineHtml: '<span class="bi-tag-b">[BUILD]</span><span class="bi-cmd">badusb-ui.js</span> <span class="bi-dim">→ Edytor v3.0 + Mobile + 208 Motywów</span> <span class="bi-ok">[OK]</span>'
       },
       {
         at: atPct(0.915),
-        phase: 'Gotowe — otwieranie MECEPY BadUSB / BadKB Studio...',
+        phase: 'Gotowe — otwieranie MECEPY BadUSB / BadKB Studio v3.0...',
         module: 'READY',
         led: '#22c55e',
         dpad: 'ok',
+        sfx: 'ready',
         action: 'ready',
-        lineHtml: '<span class="bi-ok">[READY]</span> <span class="bi-cmd">Wszystkie 5 modułów aktywne. Otwieram studio...</span>'
+        lineHtml: '<span class="bi-ok">[READY]</span> <span class="bi-cmd">System gotowy · by Mecepy Studio · Otwieram interfejs...</span>'
       }
     ];
   }
@@ -1668,22 +1808,28 @@
     overlay.className = 'bi-overlay';
     overlay.setAttribute('role', 'dialog');
     overlay.setAttribute('aria-modal', 'true');
-    overlay.setAttribute('aria-label', 'Ekran startowy MECEPY BadUSB Studio v2.1');
+    overlay.setAttribute('aria-label', 'Ekran startowy MECEPY BadUSB Studio v3.0');
 
     overlay.innerHTML = `
       <canvas class="bi-bg-canvas" id="biBgCanvas" aria-hidden="true"></canvas>
       <div class="bi-grid-bg" aria-hidden="true"></div>
       <div class="bi-scanlines" aria-hidden="true"></div>
+      <div class="bi-crt-flash" id="biCrtFlash" aria-hidden="true"></div>
 
       <div class="bi-topbar">
         <div class="bi-top-left">
           <span class="bi-pulse-dot" aria-hidden="true"></span>
-          <span class="bi-top-tag">MECEPY // BOOT v2.1</span>
+          <span class="bi-top-tag">MECEPY // BOOT v3.0</span>
           <span class="bi-top-host">${escHtml(tel.os)} · ${escHtml(tel.browser)} · ${escHtml(tel.screenRes)} · ${escHtml(tel.tz)}</span>
         </div>
         <div class="bi-top-right">
-          <span class="bi-timer-pill" id="biTimerPill">0.0s / ${(totalDurationMs / 1000).toFixed(1)}s</span>
-          <button type="button" class="bi-skip-btn" id="biSkipBtn">
+          <span class="bi-pill bi-pill-fps" id="biFpsPill">60 FPS</span>
+          <span class="bi-pill" id="biTimerPill">0.0s / ${(totalDurationMs / 1000).toFixed(1)}s</span>
+          <button type="button" class="bi-ctrl-btn" id="biAudioBtn" title="Włącz lub wycisz muzykę i dźwięki intro">
+            <svg viewBox="0 0 24 24" id="biAudioIco"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5.5a9.5 9.5 0 0 1 0 13"/></svg>
+            <span id="biAudioLbl">Dźwięk</span>
+          </button>
+          <button type="button" class="bi-ctrl-btn" id="biSkipBtn">
             <span>Pomiń</span>
             <kbd>ESC</kbd>
           </button>
@@ -1691,30 +1837,31 @@
       </div>
 
       <div class="bi-stage">
-        <!-- LEWA KOLUMNA: FLIPPER ZERO + OSCYLOSKOP + NAZWA -->
+        <!-- LEWA KOLUMNA: FLIPPER ZERO 3D + LASER + OSCYLOSKOP FFT + NAZWA -->
         <div class="bi-left">
           <div class="bi-device-wrap" id="biDeviceWrap">
+            <div class="bi-laser-sweep" aria-hidden="true"></div>
             ${buildIntroFlipperSvg()}
             <canvas class="bi-lcd" id="biLcdCanvas"></canvas>
           </div>
 
           <div class="bi-osc-box">
             <div class="bi-osc-head">
-              <span>Analizator sygnału HID / RF</span>
+              <span id="biOscTitle">Analizator FFT / HID · RF</span>
               <strong id="biOscStats">0.0 kB/s · SYNC</strong>
             </div>
             <canvas class="bi-osc-canvas" id="biOscCanvas"></canvas>
           </div>
 
           <div class="bi-brand-block">
-            <span class="bi-kicker" id="biKicker">MECEPY · FLIPPER ZERO STUDIO v2.1</span>
+            <span class="bi-kicker" id="biKicker">BY MECEPY STUDIO · FLIPPER ZERO v3.0</span>
             <h1 class="bi-title" id="biTitle">BADUSB / BADKB</h1>
-            <p class="bi-sub" id="biSub">30 bloków akcji · Ustawienia kafelków · Wgrywanie po USB (Web Serial)</p>
+            <p class="bi-sub" id="biSub">Virtual Flipper OS · 30 bloków · Rich Tooltips · Web Serial USB · QR/CRC</p>
 
             <div class="bi-chips" id="biChips">
-              <div class="bi-chip" data-chip="0"><span class="bi-chip-led"></span><span>SVG + LCD HiDPI</span></div>
-              <div class="bi-chip" data-chip="1"><span class="bi-chip-led"></span><span>12 Smart + 18 HID</span></div>
-              <div class="bi-chip" data-chip="2"><span class="bi-chip-led"></span><span>Audytor &amp; Kafelki</span></div>
+              <div class="bi-chip" data-chip="0"><span class="bi-chip-led"></span><span>Audio FFT &amp; QR</span></div>
+              <div class="bi-chip" data-chip="1"><span class="bi-chip-led"></span><span>Virtual Flipper OS</span></div>
+              <div class="bi-chip" data-chip="2"><span class="bi-chip-led"></span><span>30 Bloków &amp; CRC</span></div>
               <div class="bi-chip" data-chip="3"><span class="bi-chip-led"></span><span>USB Serial &amp; UI</span></div>
             </div>
           </div>
@@ -1740,6 +1887,7 @@
               <span>flipper@mecepy — /ext/badusb/</span>
             </span>
             <span class="bi-term-leds">
+              <span class="bi-crc-tag" id="biCrcTag">CRC:811C9DC5</span>
               <span class="bi-tx-bytes" id="biTxBytes">0.0 kB</span>
               <span class="bi-tx-led is-tx" id="biLedTx"><i></i>TX</span>
               <span class="bi-tx-led" id="biLedOk"><i></i>RDY</span>
@@ -1774,7 +1922,7 @@
           </div>
 
           <div class="bi-term-body" id="biTermBody">
-            <div class="bi-term-line"><span class="bi-dim">MECEPY BadUSB CLI v2.1 — Rozruch środowiska i odczyt hosta...</span></div>
+            <div class="bi-term-line"><span class="bi-dim">MECEPY BadUSB CLI v3.0 — Rozruch środowiska i odczyt hosta...</span></div>
           </div>
 
           <div class="bi-blueprint">
@@ -1818,7 +1966,7 @@
 
     document.body.insertBefore(overlay, document.body.firstChild);
 
-    // Opcjonalny asynchroniczny odczyt baterii (Chrome/Edge/Android)
+    // Asynchroniczny odczyt baterii (jeśli przeglądarka udostępnia)
     const telPowerEl = overlay.querySelector('#biTelPower');
     if (typeof navigator.getBattery === 'function') {
       navigator.getBattery().then((bat) => {
@@ -1831,9 +1979,16 @@
 
     // Referencje
     const bgCanvas   = overlay.querySelector('#biBgCanvas');
+    const crtFlash   = overlay.querySelector('#biCrtFlash');
     const oscCanvas  = overlay.querySelector('#biOscCanvas');
+    const oscTitle   = overlay.querySelector('#biOscTitle');
     const oscStats   = overlay.querySelector('#biOscStats');
+    const fpsPill    = overlay.querySelector('#biFpsPill');
     const timerPill  = overlay.querySelector('#biTimerPill');
+    const audioBtn   = overlay.querySelector('#biAudioBtn');
+    const audioLbl   = overlay.querySelector('#biAudioLbl');
+    const audioIco   = overlay.querySelector('#biAudioIco');
+    const crcTag     = overlay.querySelector('#biCrcTag');
     const txBytesEl  = overlay.querySelector('#biTxBytes');
     const deviceWrap = overlay.querySelector('#biDeviceWrap');
     const lcdCanvas  = overlay.querySelector('#biLcdCanvas');
@@ -1866,6 +2021,105 @@
     const startTs = performance.now();
     let activeModule = 'USB-C HID';
     let isReadyPhase = false;
+    let runningHash = 0x811c9dc5;
+    let trackStarted = false;
+
+    // 3D Tilt (płynne tłumienie lerp)
+    let tiltTargetX = 0;
+    let tiltTargetY = 0;
+    let tiltCurX = 0;
+    let tiltCurY = 0;
+
+    // Live FPS
+    let fpsFrames = 0;
+    let fpsLastTs = startTs;
+
+    function triggerCrtFlash(ms = 240) {
+      if (!crtFlash || reducedMotion) return;
+      crtFlash.classList.add('is-flash');
+      timers.push(setTimeout(() => crtFlash.classList.remove('is-flash'), ms));
+    }
+
+    // --- SYNCHRONIZACJA AUDIO (Autoplay + przycisk Włącz dźwięk / Wycisz) ---
+    function syncAudioButton() {
+      const aud = A();
+      if (!audioBtn || !audioLbl || !audioIco) return;
+      if (!aud || !aud.isSupported()) {
+        audioBtn.style.display = 'none';
+        return;
+      }
+
+      const muted = aud.isMuted();
+      const unlocked = aud.isUnlocked();
+
+      audioBtn.classList.remove('is-audio-prompt', 'is-audio-on');
+      if (muted) {
+        audioLbl.textContent = 'Wyciszono';
+        audioIco.innerHTML = '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="22" y1="9" x2="16" y2="15"/><line x1="16" y1="9" x2="22" y2="15"/>';
+      } else if (!unlocked) {
+        audioBtn.classList.add('is-audio-prompt');
+        audioLbl.textContent = 'Włącz dźwięk';
+        audioIco.innerHTML = '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5.5a9.5 9.5 0 0 1 0 13"/>';
+      } else {
+        audioBtn.classList.add('is-audio-on');
+        audioLbl.textContent = 'Audio: WŁ';
+        audioIco.innerHTML = '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5.5a9.5 9.5 0 0 1 0 13"/>';
+      }
+    }
+
+    async function ensureIntroMusicRunning() {
+      const aud = A();
+      if (!aud || finished || aud.isMuted()) {
+        syncAudioButton();
+        return false;
+      }
+      const remaining = Math.max(1500, totalDurationMs - (performance.now() - startTs));
+      if (!trackStarted) {
+        const ok = await aud.startIntroTrack(remaining);
+        if (ok) {
+          trackStarted = true;
+          aud.playBootBeep();
+        }
+      } else if (!aud.isUnlocked()) {
+        await aud.unlock();
+      }
+      syncAudioButton();
+      return aud.isUnlocked();
+    }
+
+    const audioUnsub = A() ? A().onChange(syncAudioButton) : () => {};
+
+    // Próba automatycznego startu ścieżki (działa od razu przy Replay lub gdy przeglądarka pozwala)
+    ensureIntroMusicRunning();
+    syncAudioButton();
+
+    // Kliknięcie dowolnego neutralnego miejsca w intro odblokowuje dźwięk (jeśli był zablokowany przez Autoplay)
+    function onOverlayPointerUnlock(e) {
+      if (e.target.closest('#biSkipBtn') || e.target.closest('#biAudioBtn')) return;
+      const aud = A();
+      if (aud && !aud.isMuted() && !aud.isUnlocked()) {
+        ensureIntroMusicRunning();
+      }
+    }
+
+    overlay.addEventListener('pointerdown', onOverlayPointerUnlock);
+
+    if (audioBtn) {
+      audioBtn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        const aud = A();
+        if (!aud) return;
+        if (aud.isMuted()) {
+          aud.setMuted(false);
+          await ensureIntroMusicRunning();
+        } else if (!aud.isUnlocked()) {
+          await ensureIntroMusicRunning();
+        } else {
+          aud.setMuted(true);
+        }
+        syncAudioButton();
+      });
+    }
 
     function setFlipperLed(color, haloOpacity = 1) {
       if (ledCore) ledCore.setAttribute('fill', color);
@@ -1903,11 +2157,41 @@
       termBody.scrollTop = termBody.scrollHeight;
     }
 
-    // Harmonogram zdarzeń
+    function appendTypewriterCmd(ms, cmdText) {
+      if (!termBody) return;
+      const prevCursor = termBody.querySelector('.bi-cursor');
+      if (prevCursor) prevCursor.remove();
+
+      const div = document.createElement('div');
+      div.className = 'bi-term-line';
+      const sec = (ms / 1000).toFixed(2).padStart(5, '0');
+      div.innerHTML = `<span class="bi-ts">[${sec}s]</span><span class="bi-prmt">&gt;:</span><span class="bi-cmd"></span><span class="bi-cursor"></span>`;
+      termBody.appendChild(div);
+      termBody.scrollTop = termBody.scrollHeight;
+
+      const cmdSpan = div.querySelector('.bi-cmd');
+      let pos = 0;
+      const stepChar = () => {
+        if (finished || !cmdSpan) return;
+        pos += 2;
+        cmdSpan.textContent = cmdText.slice(0, pos);
+        const aud = A();
+        if (aud) aud.playTypeTick();
+        if (pos < cmdText.length) {
+          timers.push(setTimeout(stepChar, 24));
+        }
+      };
+      stepChar();
+    }
+
+    // Harmonogram zdarzeń z synchronizacją SFX
     timeline.forEach((ev) => {
       const id = setTimeout(() => {
         if (finished) return;
         activeModule = ev.module;
+        runningHash = hashChunkHex(runningHash, ev.module);
+        if (crcTag) crcTag.textContent = `CRC:${runningHash.toString(16).toUpperCase().padStart(8, '0')}`;
+
         if (phaseLabel) phaseLabel.textContent = ev.phase;
         if (ev.led) setFlipperLed(ev.led, 1);
         if (ev.dpad) flashDpad(ev.dpad);
@@ -1920,17 +2204,35 @@
           });
         }
 
-        appendTerminalLine(ev.at, ev.lineHtml);
+        // Dźwięk SFX dla danego etapu
+        const aud = A();
+        if (aud && ev.sfx) {
+          if (ev.sfx === 'plug') aud.playUsbPlug();
+          else if (ev.sfx === 'beep') aud.playBootBeep();
+          else if (ev.sfx === 'dpad') aud.playDpadClick();
+          else if (ev.sfx === 'ready') {
+            aud.stopIntroTrack(260);
+            aud.playReadyDrop();
+          } else if (ev.sfx.startsWith('mod')) {
+            aud.playModuleOk(parseInt(ev.sfx.slice(3), 10) || 0);
+          }
+        }
+
+        if (ev.typeCmd) appendTypewriterCmd(ev.at, ev.typeCmd);
+        else if (ev.lineHtml) appendTerminalLine(ev.at, ev.lineHtml);
 
         if (ev.action === 'plug' && deviceWrap) {
           deviceWrap.classList.add('is-plugged');
+          triggerCrtFlash(210);
         } else if (ev.action === 'brand') {
           if (kickerEl) kickerEl.classList.add('is-on');
           if (titleEl) {
             titleEl.classList.add('is-on');
-            scrambleReveal(titleEl, 'BADUSB / BADKB', 880);
+            scrambleReveal(titleEl, 'BADUSB / BADKB', 900);
           }
           if (subEl) subEl.classList.add('is-on');
+        } else if (ev.action === 'laser' && deviceWrap) {
+          deviceWrap.classList.add('is-scanning');
         } else if (ev.action === 'rf-on' && deviceWrap) {
           deviceWrap.classList.add('is-rf-on');
         } else if (ev.action === 'bp-hud') {
@@ -1938,15 +2240,16 @@
           if (bpStatus) bpStatus.textContent = 'HUD + TELEMETRIA';
         } else if (ev.action === 'bp-col1') {
           if (bpCol1) bpCol1.classList.add('is-built');
-          if (bpStatus) bpStatus.textContent = 'SMART BLOCKS';
+          if (bpStatus) bpStatus.textContent = '30 BLOKÓW + POMOC';
         } else if (ev.action === 'bp-col2') {
           if (bpCol2) bpCol2.classList.add('is-built');
-          if (bpStatus) bpStatus.textContent = 'EDYTOR + KAFELKI';
+          if (bpStatus) bpStatus.textContent = 'EDYTOR + ZMIENNE';
         } else if (ev.action === 'bp-col3') {
           if (bpCol3) bpCol3.classList.add('is-built');
-          if (bpStatus) bpStatus.textContent = 'USB + FLIPPER';
+          if (bpStatus) bpStatus.textContent = 'FLIPPER OS + USB';
         } else if (ev.action === 'ready') {
           isReadyPhase = true;
+          triggerCrtFlash(260);
           if (ledTxEl) ledTxEl.classList.remove('is-tx');
           if (ledOkEl) ledOkEl.classList.add('is-ok');
           if (bpStatus) {
@@ -1958,11 +2261,48 @@
       timers.push(id);
     });
 
+    // Interaktywny 3D tilt obudowy Flippera
+    function onPointerMove(e) {
+      if (reducedMotion || tel.isMobile) return;
+      const nx = (e.clientX / Math.max(1, window.innerWidth)) - 0.5;
+      const ny = (e.clientY / Math.max(1, window.innerHeight)) - 0.5;
+      tiltTargetY = nx * 13;
+      tiltTargetX = -ny * 9;
+    }
+
+    window.addEventListener('pointermove', onPointerMove, { passive: true });
+
     // Główna pętla 60 FPS
     function tick(now) {
       if (finished) return;
       const elapsed = now - startTs;
-      const pct = Math.min(100, (elapsed / (totalDurationMs * 0.91)) * 100);
+      const pct = Math.min(100, (elapsed / (totalDurationMs * 0.915)) * 100);
+
+      // Licznik FPS (aktualizowany co 450 ms)
+      fpsFrames += 1;
+      if (now - fpsLastTs >= 450) {
+        const fps = Math.min(144, Math.max(15, Math.round((fpsFrames * 1000) / (now - fpsLastTs))));
+        if (fpsPill) fpsPill.textContent = `${fps} FPS`;
+        fpsFrames = 0;
+        fpsLastTs = now;
+      }
+
+      const aud = A();
+      const levels = aud ? aud.getAudioLevels() : { active: false, bass: 0, rms: 0, freq: null, wave: null };
+
+      // 3D Tilt + lekkie unoszenie + poświata w rytm basu
+      if (deviceWrap && !reducedMotion) {
+        tiltCurX += (tiltTargetX - tiltCurX) * 0.08;
+        tiltCurY += (tiltTargetY - tiltCurY) * 0.08;
+        const bobY = Math.sin(elapsed * 0.0014) * 4.5;
+        const bassScale = 1 + (levels.active ? levels.bass * 0.025 : 0);
+        deviceWrap.style.transform = `translateY(${bobY.toFixed(2)}px) rotateX(${tiltCurX.toFixed(2)}deg) rotateY(${tiltCurY.toFixed(2)}deg) scale(${bassScale.toFixed(4)})`;
+        if (levels.active && levels.bass > 0.15) {
+          const glowPx = Math.round(32 + levels.bass * 42);
+          const glowAlpha = (0.18 + levels.bass * 0.36).toFixed(2);
+          deviceWrap.style.filter = `drop-shadow(0 24px 44px rgba(0,0,0,0.78)) drop-shadow(0 0 ${glowPx}px rgba(255,130,0,${glowAlpha}))`;
+        }
+      }
 
       if (progFill) progFill.style.width = `${pct.toFixed(1)}%`;
       if (pctLabel) pctLabel.textContent = `${Math.round(pct)}%`;
@@ -1970,16 +2310,19 @@
         timerPill.textContent = `${Math.min(elapsed / 1000, totalDurationMs / 1000).toFixed(1)}s / ${(totalDurationMs / 1000).toFixed(1)}s`;
       }
       if (txBytesEl) {
-        txBytesEl.textContent = `${(pct * 1.48).toFixed(1)} kB`;
+        txBytesEl.textContent = `${(pct * 1.94).toFixed(1)} kB`;
+      }
+      if (oscTitle) {
+        oscTitle.textContent = levels.active ? 'Analizator Widma FFT (AUDIO LIVE)' : 'Analizator Sygnału HID / RF';
       }
       if (oscStats) {
-        const rate = isReadyPhase ? 0.0 : (14.2 + Math.abs(Math.sin(elapsed * 0.004)) * 28.4);
+        const rate = isReadyPhase ? 0.0 : (16.4 + Math.abs(Math.sin(elapsed * 0.004)) * 31.2 + (levels.bass || 0) * 18);
         oscStats.textContent = isReadyPhase ? 'LOCKED · 100% OK' : `${rate.toFixed(1)} kB/s · ${activeModule}`;
       }
 
-      bgFx.drawFrame();
-      renderIntroLcdFrame(lcdCanvas, elapsed, totalDurationMs, pct, activeModule, tel);
-      renderOscilloscope(oscCanvas, elapsed, isReadyPhase ? 0.2 : (0.45 + 0.55 * Math.abs(Math.sin(elapsed * 0.003))), isReadyPhase);
+      bgFx.drawFrame(levels.active ? levels.bass : 0);
+      renderIntroLcdFrame(lcdCanvas, elapsed, totalDurationMs, pct, activeModule, tel, levels);
+      renderFftOscilloscope(oscCanvas, elapsed, levels, isReadyPhase);
 
       if (elapsed >= totalDurationMs) {
         finishIntro(false);
@@ -1989,9 +2332,16 @@
     }
 
     function onKeyDown(e) {
-      if (e.key === 'Escape' || e.key === ' ' || e.key === 'Enter') {
+      if (e.key === 'Escape') {
         e.preventDefault();
         finishIntro(false);
+      } else if (e.key.toLowerCase() === 'm') {
+        const aud = A();
+        if (aud) {
+          aud.toggleMute();
+          if (!aud.isMuted()) ensureIntroMusicRunning();
+          syncAudioButton();
+        }
       }
     }
 
@@ -2005,8 +2355,15 @@
       }
       timers.forEach((t) => clearTimeout(t));
       timers.length = 0;
+
       document.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('pointermove', onPointerMove);
+      overlay.removeEventListener('pointerdown', onOverlayPointerUnlock);
+      audioUnsub();
       bgFx.destroy();
+
+      const aud = A();
+      if (aud) aud.stopIntroTrack(instant ? 0 : 320);
 
       document.documentElement.classList.remove('bu-intro-lock');
 
@@ -2022,24 +2379,26 @@
       setTimeout(() => {
         overlay.remove();
         activeCleanup = null;
-      }, 640);
+      }, 660);
 
       setTimeout(() => {
         document.documentElement.classList.remove('bu-intro-reveal');
-      }, 1150);
+      }, 1200);
     }
 
     activeCleanup = finishIntro;
 
     if (skipBtn) {
-      skipBtn.addEventListener('click', () => finishIntro(false));
+      skipBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        finishIntro(false);
+      });
     }
     document.addEventListener('keydown', onKeyDown);
 
     rafId = requestAnimationFrame(tick);
   }
 
-  // Natychmiastowy start po otwarciu <body>
   if (document.body) {
     runIntro();
   } else {
