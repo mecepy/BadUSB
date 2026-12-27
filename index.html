@@ -7,8 +7,8 @@
   <meta name="theme-color" content="#08090c" />
 
   <title>MECEPY BadUSB — Wizualny Generator Skryptów BadUSB / BadKB dla Flipper Zero</title>
-  <meta name="description" content="Darmowy, wizualny generator skryptów BadUSB i BadKB (DuckyScript 1.0) dla Flipper Zero od Mecepy. Obsługuje firmware OFW, Momentum i Unleashed, tryb USB i Bluetooth, polskie znaki, makra dla Windows, macOS i Linux oraz eksport gotowego pliku .txt offline." />
-  <meta name="keywords" content="Flipper Zero, BadUSB, BadKB, DuckyScript, generator skryptów Flipper Zero, Momentum, Unleashed, OFW, BT_ID, HID, Mecepy" />
+  <meta name="description" content="Darmowy, wizualny generator skryptów BadUSB i BadKB (DuckyScript 1.0) dla Flipper Zero od Mecepy. Inteligentne bloki akcji, bezpośrednie wgrywanie po USB (Web Serial API), firmware OFW, Momentum i Unleashed, tryb USB i Bluetooth, polskie znaki oraz symulator offline." />
+  <meta name="keywords" content="Flipper Zero, BadUSB, BadKB, DuckyScript, generator skryptów Flipper Zero, Web Serial API, Momentum, Unleashed, OFW, BT_ID, HID, Mecepy" />
   <meta name="author" content="Mecepy" />
   <meta name="robots" content="index, follow" />
   <link rel="canonical" href="https://mecepy.github.io/BadUSB/" />
@@ -21,14 +21,14 @@
   <meta property="og:site_name" content="MECEPY" />
   <meta property="og:url" content="https://mecepy.github.io/BadUSB/" />
   <meta property="og:title" content="MECEPY BadUSB — Generator Skryptów BadUSB / BadKB dla Flipper Zero" />
-  <meta property="og:description" content="Wyklikaj skrypt DuckyScript 1.0 z klocków dla Flipper Zero (OFW, Momentum, Unleashed). Obsługa USB/Bluetooth, polskich znaków, gotowych makr i symulatora na żywo." />
+  <meta property="og:description" content="Wyklikaj skrypt DuckyScript 1.0 z inteligentnych klocków dla Flipper Zero (OFW, Momentum, Unleashed) i wgraj go bezpośrednio przez USB (Web Serial API) lub pobierz .txt." />
 
   <!-- Twitter Card -->
   <meta name="twitter:card" content="summary" />
   <meta name="twitter:title" content="MECEPY BadUSB — Generator BadUSB / BadKB dla Flipper Zero" />
-  <meta name="twitter:description" content="Wizualny kreator skryptów DuckyScript 1.0 w przeglądarce dla Flipper Zero. 100% offline, bez reklam." />
+  <meta name="twitter:description" content="Wizualny kreator skryptów DuckyScript 1.0 w przeglądarce dla Flipper Zero z wgrywaniem po USB. 100% offline, bez reklam." />
 
-  <!-- Dane strukturalne dla Google Search Console (WebApplication + Person + FAQPage) -->
+  <!-- Dane strukturalne dla Google Search Console -->
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -43,14 +43,14 @@
         "inLanguage": "pl",
         "isAccessibleForFree": true,
         "dateModified": "2026-12-27",
-        "description": "Wizualny generator skryptów BadUSB i BadKB w składni rozszerzonego DuckyScript 1.0 dla urządzenia Flipper Zero. Działa w 100% po stronie przeglądarki, obsługuje firmware OFW, Momentum i Unleashed, konfigurację nagłówków USB/Bluetooth, konwersję polskich znaków, symulator oraz eksport do pliku .txt.",
+        "description": "Wizualny generator skryptów BadUSB i BadKB w składni rozszerzonego DuckyScript 1.0 dla urządzenia Flipper Zero. Działa w 100% po stronie przeglądarki, obsługuje firmware OFW, Momentum i Unleashed, 12 inteligentnych bloków akcji, bezpośrednie wgrywanie po USB (Web Serial API), ustawienia powtórzeń i opóźnień na każdym kafelku oraz eksport .txt.",
         "featureList": [
           "Wsparcie dla firmware Flipper Zero: OFW, Momentum i Unleashed",
+          "12 inteligentnych bloków akcji: uruchamianie programów, folderów, stron WWW, poleceń w konsoli, tworzenie plików, schowek, okna Popup, pobieranie z sieci i sterowanie systemem",
+          "Bezpośrednie wgrywanie skryptów i przeglądanie /ext/badusb/ przez kabel USB (Web Serial API)",
+          "Indywidualne ustawienia każdego kafelka: powtórzenia, opóźnienie przed/po, tempo pisania i tryb znaków PL",
           "Konfiguracja nagłówków USB (ID VID:PID) oraz Bluetooth (BT_ID / BLE_ID)",
-          "Wizualny edytor kroków z przeciąganiem (drag and drop) i Undo/Redo",
-          "Gotowe makra i szablony dla Windows, macOS i Linux",
-          "Obsługa polskich znaków (ASCII, ALTSTRING, UTF-8)",
-          "Interaktywny podgląd Flipper Zero, audytor błędów i eksport UTF-8 LF (.txt)"
+          "Interaktywny podgląd Flipper Zero HiDPI, audytor błędów, symulator i eksport UTF-8 LF (.txt)"
         ],
         "offers": {
           "@type": "Offer",
@@ -76,26 +76,26 @@
         "mainEntity": [
           {
             "@type": "Question",
-            "name": "Gdzie wrzucić wygenerowany plik .txt na karcie SD Flipper Zero?",
+            "name": "Jak wgrać skrypt bezpośrednio na Flipper Zero po kablu USB?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Gotowy plik .txt należy skopiować do katalogu /ext/badusb/ na karcie microSD Flippera (przez qFlipper, aplikację mobilną Flipper lub czytnik kart). Plik jest zapisywany w kodowaniu UTF-8 bez BOM z końcami linii LF."
+              "text": "Podłącz Flipper Zero kablem USB-C do komputera (zamknij wcześniej qFlipper, aby zwolnić port szeregowy), otwórz stronę w Chrome, Edge lub Opera i kliknij Wgraj po USB. Narzędzie zapisze plik bezpośrednio do /ext/badusb/ przez Web Serial API."
             }
           },
           {
             "@type": "Question",
-            "name": "Czym różni się tryb OFW od Momentum i Unleashed?",
+            "name": "Gdzie wrzucić pobrany plik .txt ręcznie na kartę SD Flipper Zero?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Oficjalny firmware (OFW) obsługuje standardowe skrypty BadUSB po kablu USB. Zmodyfikowane systemy Momentum i Unleashed korzystają z rozszerzonego silnika BadKB, który dodaje obsługę Bluetooth (BT_ID / BLE_ID), akcje myszy (MOUSEMOVE, LEFTCLICK), STRING_DELAY, a w Unleashed również DUCKY_LANG."
+              "text": "Gotowy plik .txt należy skopiować do katalogu /ext/badusb/ na karcie microSD Flippera. Plik jest eksportowany w czystym kodowaniu UTF-8 bez BOM z końcami linii LF."
             }
           },
           {
             "@type": "Question",
-            "name": "Jak generator radzi sobie z polskimi znakami na Flipper Zero?",
+            "name": "Jak działają inteligentne bloki i ustawienia kafelków?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Domyślny układ klawiatury w Flipper Zero to en-US. Generator pozwala jednym kliknięciem zamienić polskie znaki na bezpieczne odpowiedniki ASCII, użyć dyrektywy ALTSTRING dla Windows lub zachować oryginał UTF-8 przy włączonym układzie pl-PL na urządzeniu."
+              "text": "Inteligentne bloki (np. Uruchom program, Otwórz folder, Polecenie w konsoli, Okno komunikatu) same generują właściwą sekwencję DuckyScript dopasowaną do Windows, macOS lub Linux. Dodatkowo każdy kafelek ma ikonę ustawień, w której ustawisz liczbę powtórzeń, opóźnienie przed/po kroku, tempo pisania i obsługę polskich znaków."
             }
           },
           {
@@ -103,7 +103,7 @@
             "name": "Czy generator wysyła moje skrypty na serwer?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Nie. Narzędzie działa w 100% lokalnie w przeglądarce internetowej w oparciu o czysty JavaScript. Zapisywane projekty przechowywane są wyłącznie w lokalnej pamięci urządzenia (localStorage)."
+              "text": "Nie. Całe narzędzie działa w 100% lokalnie w przeglądarce w czystym JavaScript, a połączenie USB odbywa się bezpośrednio między Twoją przeglądarką a Flipper Zero."
             }
           }
         ]
@@ -129,7 +129,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=1" />
+  <link rel="stylesheet" href="style.css?v=2" />
 
   <!-- Analityka Umami -->
   <script defer src="https://cloud.umami.is/script.js" data-website-id="97699ece-fd6c-44ae-8c23-885b6ebbea28"></script>
@@ -150,25 +150,78 @@
   <div class="bu-ambient" aria-hidden="true"></div>
   <div class="bu-grid-bg" aria-hidden="true"></div>
 
-  <!-- GÓRNY PASEK HUD (NAWIGACJA + KONFIGURACJA + MOTYWY) -->
+  <!-- GÓRNY PASEK HUD -->
   <header class="bu-hud">
     <div class="bu-hud-inner">
-      <div class="bu-hud-left">
-        <a href="../" class="bu-icon-btn" title="Powrót na stronę główną MECEPY" aria-label="Powrót na stronę główną MECEPY">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
-        </a>
-        <div class="bu-brand">
-          <div class="bu-brand-title">
-            <span class="bu-brand-dot" aria-hidden="true"></span>
-            <span>MECEPY BADUSB</span>
+      <div class="bu-hud-row-top">
+        <div class="bu-hud-left">
+          <a href="../" class="bu-icon-btn" title="Powrót na stronę główną MECEPY" aria-label="Powrót na stronę główną MECEPY">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
+          </a>
+          <div class="bu-brand">
+            <div class="bu-brand-title">
+              <span class="bu-brand-dot" aria-hidden="true"></span>
+              <span>MECEPY BADUSB</span>
+            </div>
+            <div class="bu-brand-sub" id="hudFwStatus">Momentum · BadKB · Windows</div>
           </div>
-          <div class="bu-brand-sub" id="hudFwStatus">Momentum · BadKB · Windows</div>
+        </div>
+
+        <div class="bu-hud-right">
+          <button type="button" class="bu-hud-btn bu-hud-usb" id="btnHudUsb" title="Połącz Flipper Zero po kablu USB (Web Serial API)">
+            <span class="bu-title-ico" data-ico="usb" data-ico-size="15"></span>
+            <span class="bu-hud-lbl" id="hudUsbLabel">USB</span>
+          </button>
+
+          <a href="#o-narzedziu" class="bu-hud-btn" title="Instrukcja obsługi i informacje o generatorze">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+            <span class="bu-hud-lbl">Poradnik</span>
+          </a>
+
+          <button type="button" class="bu-hud-btn is-active" id="btnThemeSync" aria-pressed="true" title="Włącz lub wyłącz motyw sezonowy ze strony głównej">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 0 0 16"/></svg>
+            <span class="bu-hud-lbl" id="themeSyncLabel">Motyw: WŁ</span>
+          </button>
+
+          <div class="bu-popover-wrap">
+            <button type="button" class="bu-icon-btn" id="btnHudSettings" aria-expanded="false" aria-controls="hudSettingsPopover" title="Wybór motywów ze strony głównej i ustawienia">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+            </button>
+
+            <div class="bu-popover" id="hudSettingsPopover" role="region" aria-label="Motywy strony i opcje">
+              <div class="bu-pop-sec">
+                <div class="bu-pop-head-row">
+                  <span class="bu-pop-title">Motywy MECEPY (Live)</span>
+                  <div class="bu-pop-mini-actions">
+                    <button type="button" class="bu-mini-btn" id="btnPopThemeAuto">Auto</button>
+                    <button type="button" class="bu-mini-btn" id="btnPopThemeRandom">Losuj</button>
+                  </div>
+                </div>
+                <div class="bu-season-chip">
+                  <span class="bu-season-dot" aria-hidden="true"></span>
+                  <span id="sidebarThemeName">Domyślny (Obsidian)</span>
+                </div>
+                <input type="search" id="popThemeSearch" class="bu-input" placeholder="Szukaj motywu (np. Cyberpunk, Matrix)..." autocomplete="off" />
+                <div class="bu-theme-list" id="popThemeList"></div>
+              </div>
+
+              <div class="bu-pop-sec">
+                <span class="bu-pop-title">Kopia i opcje kreatora</span>
+                <div class="bu-grid-2">
+                  <button type="button" class="bu-btn bu-btn-sm" id="btnPopExportJson">Zapisz .json</button>
+                  <button type="button" class="bu-btn bu-btn-sm" id="btnPopImportFile">Wczytaj plik</button>
+                </div>
+                <button type="button" class="bu-btn bu-btn-sm" id="btnPopReplayIntro" style="width:100%;">Odtwórz animację startową</button>
+                <button type="button" class="bu-btn bu-btn-sm bu-btn-danger" id="btnPopResetDefault" style="width:100%;">Przywróć projekt startowy</button>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
 
-      <div class="bu-hud-center">
+      <div class="bu-hud-center" aria-label="Ustawienia globalne">
         <div class="bu-seg-group" role="group" aria-label="Firmware Flippera">
-          <span class="bu-seg-label">Firmware</span>
+          <span class="bu-seg-label">FW</span>
           <button type="button" class="bu-seg-btn" data-fw="ofw">OFW</button>
           <button type="button" class="bu-seg-btn is-active" data-fw="momentum">Momentum</button>
           <button type="button" class="bu-seg-btn" data-fw="unleashed">Unleashed</button>
@@ -188,51 +241,6 @@
           <button type="button" class="bu-seg-btn" data-pl="raw" title="Oryginalne UTF-8 (wymaga układu pl-PL na Flipperze)">UTF-8</button>
         </div>
       </div>
-
-      <div class="bu-hud-right">
-        <a href="#o-narzedziu" class="bu-hud-btn" title="Instrukcja obsługi i informacje o generatorze">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
-          <span class="bu-hud-lbl">Poradnik</span>
-        </a>
-
-        <button type="button" class="bu-hud-btn is-active" id="btnThemeSync" aria-pressed="true" title="Włącz lub wyłącz motyw sezonowy ze strony głównej">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 0 0 16"/></svg>
-          <span class="bu-hud-lbl" id="themeSyncLabel">Motyw: WŁ</span>
-        </button>
-
-        <div class="bu-popover-wrap">
-          <button type="button" class="bu-icon-btn" id="btnHudSettings" aria-expanded="false" aria-controls="hudSettingsPopover" title="Wybór motywów ze strony głównej i ustawienia">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-          </button>
-
-          <div class="bu-popover" id="hudSettingsPopover" role="region" aria-label="Motywy strony i opcje">
-            <div class="bu-pop-sec">
-              <div class="bu-pop-head-row">
-                <span class="bu-pop-title">Motywy MECEPY (Live)</span>
-                <div class="bu-pop-mini-actions">
-                  <button type="button" class="bu-mini-btn" id="btnPopThemeAuto">Auto</button>
-                  <button type="button" class="bu-mini-btn" id="btnPopThemeRandom">Losuj</button>
-                </div>
-              </div>
-              <div class="bu-season-chip">
-                <span class="bu-season-dot" aria-hidden="true"></span>
-                <span id="sidebarThemeName">Domyślny (Obsidian)</span>
-              </div>
-              <input type="search" id="popThemeSearch" class="bu-input" placeholder="Szukaj motywu (np. Cyberpunk, Matrix)..." autocomplete="off" />
-              <div class="bu-theme-list" id="popThemeList"></div>
-            </div>
-
-            <div class="bu-pop-sec">
-              <span class="bu-pop-title">Kopia i reset kreatora</span>
-              <div class="bu-grid-2">
-                <button type="button" class="bu-btn bu-btn-sm" id="btnPopExportJson">Zapisz .json</button>
-                <button type="button" class="bu-btn bu-btn-sm" id="btnPopImportFile">Wczytaj plik</button>
-              </div>
-              <button type="button" class="bu-btn bu-btn-sm bu-btn-danger" id="btnPopResetDefault" style="width:100%;">Przywróć projekt startowy</button>
-            </div>
-          </div>
-        </div>
-      </div>
     </div>
   </header>
 
@@ -240,16 +248,16 @@
     <!-- KOTWICA MOTYWÓW SEZONOWYCH (WSPÓŁPRACUJE Z ../motywy.js) -->
     <section class="page-header bu-theme-banner" id="seasonBanner" aria-label="Nagłówek narzędzia i motyw sezonowy">
       <div class="bu-theme-banner-inner">
-        <span class="bu-theme-kicker">MECEPY · FLIPPER ZERO STUDIO</span>
+        <span class="bu-theme-kicker">MECEPY · FLIPPER ZERO STUDIO v2.0</span>
         <h1 class="page-title bu-theme-title">Generator BadUSB / BadKB</h1>
-        <p class="page-subtitle bu-theme-sub">Wizualny edytor rozszerzonego DuckyScript 1.0 dla OFW, Momentum i Unleashed — 100% lokalnie w przeglądarce.</p>
+        <p class="page-subtitle bu-theme-sub">Inteligentne bloki akcji, ustawienia każdego kroku, bezpośrednie wgrywanie po USB (Web Serial) oraz eksport DuckyScript 1.0 dla OFW, Momentum i Unleashed.</p>
       </div>
     </section>
 
-    <!-- GŁÓWNA PRZESTRZEŃ ROBOCZA (3 KOLUMNY) -->
-    <main class="bu-workspace">
-      <!-- LEWA KOLUMNA: NAGŁÓWEK + KOMENDY + MAKRA / SZABLONY -->
-      <aside class="bu-col">
+    <!-- GŁÓWNA PRZESTRZEŃ ROBOCZA (3 KOLUMNY DESKTOP / ZAKŁADKI TELEFON) -->
+    <main class="bu-workspace" id="buWorkspace" data-mob-pane="editor">
+      <!-- LEWA KOLUMNA: NAGŁÓWEK HID + NARZĘDZIA (KATEGORIE) + MAKRA / SZABLONY -->
+      <aside class="bu-col bu-col-left">
         <!-- 1. Nagłówek skryptu -->
         <section class="panel bu-card" aria-labelledby="headCfgTitle">
           <div class="bu-card-head">
@@ -267,7 +275,7 @@
 
             <div id="headerFields"></div>
 
-            <div class="bu-field-row">
+            <div class="bu-field-row bu-row-2">
               <label class="bu-field">
                 Startowy DELAY (ms)
                 <input type="number" class="bu-input mono" id="inpInitDelay" min="0" max="15000" step="100" placeholder="np. 1000" />
@@ -282,15 +290,21 @@
           </div>
         </section>
 
-        <!-- 2. Paleta pojedynczych komend -->
+        <!-- 2. Paleta narzędzi (Inteligentne Smart Blocks + Komendy podstawowe) -->
         <section class="panel bu-card" aria-labelledby="headPaletteTitle">
-          <div class="bu-card-head">
+          <div class="bu-card-head bu-card-head-wrap">
             <h2 class="bu-card-title" id="headPaletteTitle">
               <span class="bu-title-ico" data-ico="blocks"></span>
-              <span>2. Dodaj blok akcji</span>
+              <span>2. Dodaj narzędzie / blok</span>
             </h2>
           </div>
           <div class="bu-card-body">
+            <div class="bu-cat-tabs" id="paletteCatTabs" role="tablist" aria-label="Kategorie bloków">
+              <button type="button" class="bu-cat-tab is-active" data-palcat="smart">Inteligentne</button>
+              <button type="button" class="bu-cat-tab" data-palcat="basic">Tekst i Klaw.</button>
+              <button type="button" class="bu-cat-tab" data-palcat="hid">Mysz i Media</button>
+              <button type="button" class="bu-cat-tab" data-palcat="flow">Czas i Ster.</button>
+            </div>
             <div class="bu-palette-grid" id="commandPalette"></div>
           </div>
         </section>
@@ -315,7 +329,7 @@
       </aside>
 
       <!-- ŚRODKOWA KOLUMNA: WIZUALNY EDYTOR KROKÓW -->
-      <section class="bu-col">
+      <section class="bu-col bu-col-center">
         <div class="panel bu-card">
           <div class="bu-card-head bu-card-head-wrap">
             <h2 class="bu-card-title">
@@ -340,8 +354,8 @@
         </div>
       </section>
 
-      <!-- PRAWA KOLUMNA: WIZUALIZACJA FLIPPERA + PODGLĄD I EKSPORT -->
-      <aside class="bu-col bu-sticky-col">
+      <!-- PRAWA KOLUMNA: WIZUALIZACJA FLIPPERA + PODGLĄD I EKSPORT + USB -->
+      <aside class="bu-col bu-col-right bu-sticky-col">
         <!-- Wizualizacja sprzętowa Flipper Zero + Symulator -->
         <section class="panel bu-card" aria-labelledby="headFlipperTitle">
           <div class="bu-card-head">
@@ -367,7 +381,7 @@
           </div>
         </section>
 
-        <!-- Podgląd DuckyScript, audytor i pobieranie -->
+        <!-- Podgląd DuckyScript, audytor, USB i pobieranie -->
         <section class="panel bu-card" aria-labelledby="headCodeTitle">
           <div class="bu-card-head bu-card-head-wrap">
             <h2 class="bu-card-title" id="headCodeTitle">
@@ -399,18 +413,21 @@
 
             <div class="bu-export-grid">
               <button type="button" class="bu-btn bu-btn-sm" id="btnSaveSlot">Zapisz w slotach</button>
-              <button type="button" class="bu-btn bu-btn-sm" id="btnWebSerial" disabled title="Opcjonalny moduł badusb-serial.js (Web Serial API w Chrome/Edge — planowany w kolejnym etapie)">Wgraj po USB (wkrótce)</button>
+              <button type="button" class="bu-btn bu-btn-sm bu-btn-usb" id="btnWebSerial" title="Wgraj gotowy plik bezpośrednio do /ext/badusb/ przez kabel USB-C (Chrome / Edge / Opera)">
+                <span class="bu-title-ico" data-ico="usb" data-ico-size="14"></span>
+                <span>Wgraj po USB</span>
+              </button>
             </div>
 
             <div class="bu-sd-info">
-              <strong>Ścieżka na Flipper Zero:</strong> skopiuj plik <code>.txt</code> (UTF-8 bez BOM, końce linii <code>\n</code>) do folderu <code>/ext/badusb/</code> przez qFlipper, aplikację mobilną lub czytnik karty microSD.
+              <strong>Ścieżka na Flipper Zero:</strong> skopiuj plik <code>.txt</code> (UTF-8 bez BOM, końce linii <code>\n</code>) do folderu <code>/ext/badusb/</code> ręcznie albo kliknij <strong>Wgraj po USB</strong> (Web Serial API).
             </div>
           </div>
         </section>
       </aside>
     </main>
 
-    <!-- ROZBUDOWANA SEKCJA INFORMACYJNA, PORADNIK, FAQ I AUTORSTWO (SEO + UŻYTKOWNIK) -->
+    <!-- ROZBUDOWANA SEKCJA INFORMACYJNA, PORADNIK, FAQ I AUTORSTWO -->
     <section class="panel bu-docs-section" id="o-narzedziu" aria-labelledby="docsHeading">
       <div class="bu-docs-header">
         <div>
@@ -422,30 +439,30 @@
 
       <div class="bu-docs-grid">
         <article class="bu-doc-card">
-          <h3>Wizualne tworzenie skryptów DuckyScript 1.0</h3>
+          <h3>Inteligentne bloki zamiast ręcznego kodowania</h3>
           <p>
-            <strong>MECEPY BadUSB</strong> to darmowe narzędzie przeglądarkowe pozwalające układać skrypty automatyzacji klawiatury i myszy (HID) dla urządzenia <strong>Flipper Zero</strong> bez ręcznego pisania komend. Zamiast pamiętać składnię, kolejność nagłówków i znaki nowej linii, wyklikujesz pojedyncze akcje oraz gotowe makra, a generator na bieżąco składa poprawny plik <code>.txt</code>.
+            <strong>MECEPY BadUSB</strong> łączy prostotę klocków z pełną mocą DuckyScript 1.0. Oprócz pojedynczych komend (<code>DELAY</code>, <code>STRINGLN</code>, skróty, mysz, <code>MEDIA</code>) zawiera <strong>12 inteligentnych bloków</strong>: uruchomienie programu, otwarcie konkretnego folderu, polecenie w konsoli, zapis pliku, okno komunikatu Popup, schowek, pobieranie z sieci i sterowanie systemem — automatycznie dopasowanych pod Windows, macOS i Linux.
           </p>
         </article>
 
         <article class="bu-doc-card">
-          <h3>Zgodność z OFW, Momentum i Unleashed</h3>
+          <h3>Ustawienia każdego kroku i powtórzenia</h3>
           <p>
-            Przełącznik firmware dostosowuje dostępne bloki do możliwości Twojego Flippera. Dla oficjalnego systemu (<strong>OFW</strong>) dostępne są standardowe komendy USB BadUSB. Po przełączeniu na <strong>Momentum</strong> lub <strong>Unleashed</strong> odblokowuje się rozszerzony silnik <strong>BadKB</strong>: emulacja klawiatury Bluetooth (<code>BT_ID</code> / <code>BLE_ID</code>), ruchy i kliknięcia myszy, <code>STRING_DELAY</code> oraz w Unleashed dyrektywa <code>DUCKY_LANG</code>.
+            Każdy kafelek w edytorze ma własny przycisk ustawień. Jednym kliknięciem możesz dodać <strong>powtórzenie tego kroku (×1–99)</strong>, wstawić <strong>opóźnienie przed lub po bloku</strong>, wymusić wolniejsze tempo wpisywania (<code>STRING_DELAY</code>), nadpisać sposób zamiany polskich znaków albo dopisać komentarz sekcji.
           </p>
         </article>
 
         <article class="bu-doc-card">
-          <h3>Polskie znaki, timing i audytor błędów</h3>
+          <h3>Wgrywanie po kablu USB (Web Serial API)</h3>
           <p>
-            Flipper Zero domyślnie pracuje w układzie <code>en-US</code>, przez co polskie litery wpisane wprost mogą zamieniać się w błędne znaki. Generator oferuje automatyczną transliterację na bezpieczne <strong>ASCII</strong>, konwersję do <code>ALTSTRING</code> (dla Windows) oraz tryb <strong>UTF-8</strong> dla układu <code>pl-PL</code>. Wbudowany audytor sprawdza poprawność formatów <code>VID:PID</code> i <code>MAC</code> oraz ostrzega m.in. o brakujących opóźnieniach <code>DELAY</code> po skrótach systemowych.
+            W przeglądarkach Chromium (Chrome, Edge, Opera, Brave) możesz podłączyć Flipper Zero kablem USB-C i wgrać wygenerowany skrypt bezpośrednio do katalogu <code>/ext/badusb/</code> na karcie microSD, podejrzeć zapisane skrypty na Flipperze, wczytać je z powrotem do edytora albo usunąć zbędne pliki — bez instalowania qFlippera.
           </p>
         </article>
 
         <article class="bu-doc-card">
-          <h3>100% lokalnie w przeglądarce (bez serwera)</h3>
+          <h3>Zgodność z OFW, Momentum i Unleashed · 100% lokalnie</h3>
           <p>
-            Cały generator działa wyłącznie po stronie klienta (czysty HTML5, CSS3 i Vanilla JavaScript). Twoje skrypty, adresy MAC i zapisane projekty nie są nigdzie wysyłane — pozostają w przeglądarce (<code>localStorage</code>) lub na Twoim dysku po pobraniu pliku <code>.txt</code> albo kopii <code>.json</code>.
+            Przełącznik firmware dostosowuje dostępne opcje (w tym Bluetooth <code>BT_ID</code>/<code>BLE_ID</code>, mysz BadKB i <code>DUCKY_LANG</code>). Całość działa lokalnie w przeglądarce bez backendu, bez reklam i z pełną obsługą 208+ motywów ze strony głównej MECEPY.
           </p>
         </article>
       </div>
@@ -454,20 +471,20 @@
         <h3 class="bu-docs-subhead">Najczęstsze pytania (FAQ)</h3>
         <div class="bu-faq-list">
           <details class="bu-faq-item">
-            <summary>Gdzie wgrać pobrany plik .txt na Flipper Zero?</summary>
-            <p>Podłącz Flippera kablem USB (lub otwórz kartę microSD w czytniku / aplikacji mobilnej) i skopiuj plik do katalogu <code>/ext/badusb/</code>. Następnie otwórz na Flipperze aplikację <strong>Bad USB</strong> (OFW) lub <strong>Bad KB</strong> (Momentum / Unleashed) i uruchom wybrany skrypt.</p>
+            <summary>Jak wgrać skrypt przez „Wgraj po USB” (Web Serial API)?</summary>
+            <p>Podłącz Flipper Zero kablem USB-C (upewnij się, że <strong>qFlipper jest całkowicie zamknięty</strong>, ponieważ rezerwuje port szeregowy), kliknij <strong>Wgraj po USB</strong>, wybierz urządzenie <em>Flipper</em> na liście przeglądarki i kliknij <strong>Zapisz skrypt na SD</strong>. Plik trafi bezpośrednio do <code>/ext/badusb/</code>.</p>
           </details>
           <details class="bu-faq-item">
             <summary>Dlaczego dyrektywa ID lub BT_ID musi być w 1. linii pliku?</summary>
-            <p>Parser BadUSB/BadKB na Flipper Zero odczytuje konfigurację tożsamości urządzenia (USB <code>VID:PID</code> lub Bluetooth <code>MAC</code>) wyłącznie na początku pliku — przed pierwszym opóźnieniem lub komendą. Generator zawsze pilnuje, aby nagłówek znajdował się na samej górze.</p>
+            <p>Parser BadUSB/BadKB na Flipper Zero odczytuje tożsamość urządzenia (USB <code>VID:PID</code> lub Bluetooth <code>MAC</code>) wyłącznie na początku pliku przed pierwszą komendą. Generator zawsze umieszcza ten nagłówek w 1. linii.</p>
           </details>
           <details class="bu-faq-item">
-            <summary>Czy mogę wczytać gotowy skrypt z karty SD i go przerobić?</summary>
-            <p>Tak. Użyj przycisku <strong>Importuj</strong> w edytorze kroków i wskaż dowolny plik <code>.txt</code> DuckyScript albo wcześniej zapisany projekt <code>.json</code> — narzędzie zamieni komendy z powrotem na edytowalne bloki.</p>
+            <summary>Jak generator radzi sobie z polskimi znakami?</summary>
+            <p>Domyślny układ w Flipper Zero to <code>en-US</code>. Tryb <strong>ASCII</strong> zamienia polskie litery na bezpieczne odpowiedniki bez ogonków, <strong>ALTSTRING</strong> używa kodów Alt+Numpad (Windows), a <strong>UTF-8</strong> zachowuje oryginał (wymaga ustawienia układu <code>pl-PL</code> na Flipperze).</p>
           </details>
           <details class="bu-faq-item">
             <summary>Do jakich celów przeznaczone jest to narzędzie?</summary>
-            <p>Generator powstał z myślą o wygodnej automatyzacji powtarzalnych czynności, szybkiej konfiguracji własnych stanowisk (Windows, macOS, Linux), edukacji i autoryzowanych testach bezpieczeństwa. Używaj skryptów BadUSB/BadKB wyłącznie na własnych komputerach lub urządzeniach, do których masz wyraźne pozwolenie.</p>
+            <p>Narzędzie służy do automatyzacji powtarzalnych zadań, szybkiej konfiguracji własnych komputerów, edukacji i autoryzowanych testów bezpieczeństwa. Używaj skryptów wyłącznie na własnych urządzeniach lub za wyraźną zgodą właściciela.</p>
           </details>
         </div>
       </div>
@@ -476,7 +493,7 @@
         <div>
           <h3>Autorstwo i licencja</h3>
           <p>
-            Autorem projektu <strong>MECEPY BadUSB / BadKB Studio</strong> oraz całego serwisu <a href="https://mecepy.github.io/">mecepy.github.io</a> jest <strong>Mecepy</strong>. Strona stanowi część darmowego, wolnego od reklam ekosystemu autorskich narzędzi i gier przeglądarkowych. Kod źródłowy, szata graficzna oraz ikony są chronione licencją zawartą w pliku <code>LICENSE</code> repozytorium (wszelkie prawa zastrzeżone, zakaz wykorzystania komercyjnego i marketingowego).
+            Autorem projektu <strong>MECEPY BadUSB / BadKB Studio</strong> oraz serwisu <a href="https://mecepy.github.io/">mecepy.github.io</a> jest <strong>Mecepy</strong>. Kod źródłowy, grafiki SVG i treści są chronione licencją zawartą w pliku <code>LICENSE</code> repozytorium (wszelkie prawa zastrzeżone, zakaz wykorzystania komercyjnego i marketingowego).
           </p>
         </div>
         <div class="bu-author-links">
@@ -488,7 +505,23 @@
     </section>
   </div>
 
-  <!-- MODAL ZAPISANYCH PROJEKTÓW -->
+  <!-- DOLNA NAWIGACJA MOBILNA (WIDOCZNA TYLKO NA TELEFONIE <= 900px) -->
+  <nav class="bu-mobile-nav" id="buMobileNav" aria-label="Nawigacja mobilna">
+    <button type="button" class="bu-mob-btn" data-mob-target="tools">
+      <span class="bu-title-ico" data-ico="blocks" data-ico-size="18"></span>
+      <span>Narzędzia</span>
+    </button>
+    <button type="button" class="bu-mob-btn is-active" data-mob-target="editor">
+      <span class="bu-title-ico" data-ico="layers" data-ico-size="18"></span>
+      <span>Edytor <em class="bu-mob-badge" id="mobStepBadge">0</em></span>
+    </button>
+    <button type="button" class="bu-mob-btn" data-mob-target="preview">
+      <span class="bu-title-ico" data-ico="cpu" data-ico-size="18"></span>
+      <span>Flipper &amp; Kod <em class="bu-mob-badge bu-mob-badge-err" id="mobErrBadge" style="display:none;">0</em></span>
+    </button>
+  </nav>
+
+  <!-- MODAL 1: ZAPISANE PROJEKTY -->
   <div class="bu-modal-backdrop" id="projectsModal" role="dialog" aria-modal="true" aria-labelledby="projModalTitle">
     <div class="bu-modal-box">
       <div class="bu-modal-head">
@@ -501,6 +534,56 @@
           <button type="button" class="bu-btn bu-btn-accent bu-btn-sm bu-shrink" id="btnConfirmSaveSlot">Zapisz obecny</button>
         </div>
         <div class="bu-slots-list" id="savedSlotsList"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 2: BEZPOŚREDNIE WGRYWANIE PO USB (WEB SERIAL API) -->
+  <div class="bu-modal-backdrop" id="usbModal" role="dialog" aria-modal="true" aria-labelledby="usbModalTitle">
+    <div class="bu-modal-box bu-modal-wide">
+      <div class="bu-modal-head">
+        <div style="display:flex;align-items:center;gap:8px;min-width:0;">
+          <span class="bu-title-ico" data-ico="usb" data-ico-size="18"></span>
+          <h2 id="usbModalTitle">Flipper Zero USB — Web Serial API</h2>
+        </div>
+        <button type="button" class="bu-btn bu-btn-sm" id="btnCloseUsbModal">Zamknij</button>
+      </div>
+      <div class="bu-modal-body">
+        <div class="bu-audit-item is-warn" id="usbSupportWarn" style="display:none;"></div>
+
+        <div class="bu-usb-status-bar">
+          <div class="bu-usb-status-left">
+            <span class="bu-usb-dot" id="usbStatusDot"></span>
+            <div>
+              <strong id="usbConnBadge">Rozłączono</strong>
+              <span class="bu-hint" id="usbDeviceInfo" style="display:block;">Podłącz Flipper Zero kablem USB-C i zamknij qFlipper przed połączeniem.</span>
+            </div>
+          </div>
+          <div class="bu-btn-row">
+            <button type="button" class="bu-btn bu-btn-accent bu-btn-sm" id="btnUsbConnect">Połącz z Flipperem</button>
+            <button type="button" class="bu-btn bu-btn-sm bu-btn-danger" id="btnUsbDisconnect" style="display:none;">Rozłącz</button>
+          </div>
+        </div>
+
+        <div class="bu-usb-actions-row">
+          <button type="button" class="bu-btn bu-btn-accent" id="btnUsbUpload" disabled>
+            <span class="bu-title-ico" data-ico="upload" data-ico-size="15"></span>
+            <span id="btnUsbUploadLabel">Wgraj obecny skrypt do /ext/badusb/</span>
+          </button>
+          <button type="button" class="bu-btn" id="btnUsbListFiles" disabled>Odśwież pliki na SD</button>
+        </div>
+
+        <div class="bu-usb-section">
+          <div class="bu-pop-title">Pliki w /ext/badusb/ na karcie SD Flippera</div>
+          <div class="bu-slots-list" id="usbSdFilesList">
+            <div class="bu-hint" style="text-align:center;padding:12px;">Połącz urządzenie, aby przeglądać, wczytywać do edytora lub usuwać skrypty z karty SD.</div>
+          </div>
+        </div>
+
+        <div class="bu-usb-section">
+          <div class="bu-pop-title">Konsola komunikacji USB CLI</div>
+          <pre class="bu-usb-log" id="usbLogOutput">Gotowy do połączenia z portem szeregowym Flipper Zero (USB CDC)...</pre>
+        </div>
       </div>
     </div>
   </div>
@@ -521,10 +604,11 @@
   <script src="../motywy.js" defer onerror="this.dataset.missing='1'"></script>
   <script src="../licencja.js" defer onerror="this.dataset.missing='1'"></script>
 
-  <!-- Moduły generatora BadUSB / BadKB (ścisła kolejność ładowania) -->
-  <script src="badusb-grafika.js?v=1" defer></script>
-  <script src="badusb-dane.js?v=1" defer></script>
-  <script src="badusb-silnik.js?v=1" defer></script>
-  <script src="badusb-ui.js?v=1" defer></script>
+  <!-- Moduły generatora BadUSB / BadKB v2.0 (ścisła kolejność ładowania) -->
+  <script src="badusb-grafika.js?v=2" defer></script>
+  <script src="badusb-dane.js?v=2" defer></script>
+  <script src="badusb-silnik.js?v=2" defer></script>
+  <script src="badusb-serial.js?v=1" defer></script>
+  <script src="badusb-ui.js?v=2" defer></script>
 </body>
 </html>
