@@ -1,7 +1,8 @@
 /* ==========================================================================
-   MECEPY BadUSB / BadKB Studio — Silnik Kompilacji, Audytu, Symulacji i I/O
-   Plik: badusb-silnik.js (Etap 4/5 — DuckyScript 1.0 + Flipper Zero BadKB)
-   Wymaga: window.BadUSBDane (badusb-dane.js)
+   MECEPY BadUSB / BadKB Studio — Silnik Kompilacji, Smart Blocks, Audytu i I/O
+   Plik: badusb-silnik.js (Etap 5/9 v2.0 — 30 bloków: 12 Smart Blocks + 18
+   podstawowych, ustawienia per-kafelek, audytor sprzętowy, symulator, I/O)
+   Wymaga: window.BadUSBDane (badusb-dane.js v2.0)
    Autor: Mecepy (https://mecepy.github.io/)
    Eksport globalny: window.BadUSBSilnik
    ========================================================================== */
@@ -9,16 +10,18 @@
   'use strict';
 
   const SLOTS_KEY = 'mecepy_badusb_slots_v1';
-  const PROJECT_SIG = 'MECEPY_BADUSB_PROJECT_V1';
+  const PROJECT_SIG = 'MECEPY_BADUSB_PROJECT_V2';
+  const LEGACY_SIGS = new Set(['MECEPY_BADUSB_PROJECT_V1', 'MECEPY_BADUSB_PROJECT_V2']);
 
   const RE_VID_PID = /^[0-9A-Fa-f]{4}:[0-9A-Fa-f]{4}$/;
   const RE_MAC = /^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$/;
   const RE_PL = /[ąćęłńóśźżĄĆĘŁŃÓŚŹŻ]/;
+  const WIN_RUN_SAFE_LIMIT = 235;
 
   function D() { return window.BadUSBDane; }
 
   // =========================================================================
-  // 1. WALIDACJA, SANITYZACJA I GENERATORY LOSOWE
+  // 1. WALIDACJA, SANITYZACJA, ESCAPOWANIE I GENERATORY LOSOWE
   // =========================================================================
   function isValidVidPid(val) {
     return RE_VID_PID.test(String(val || '').trim());
@@ -37,7 +40,7 @@
   }
 
   function randomMac() {
-    // Unicast + Locally Administered Address (bit 0 = 0, bit 1 = 1) — zgodny ze specyfikacją BLE/BT
+    // Unicast + Locally Administered Address (zgodny ze specyfikacją BLE/BT)
     const first = ((Math.floor(Math.random() * 256) & 0xFC) | 0x02).toString(16).toUpperCase().padStart(2, '0');
     return [first, randomHexByte(), randomHexByte(), randomHexByte(), randomHexByte(), randomHexByte()].join(':');
   }
@@ -73,6 +76,37 @@
       .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   }
 
+  // Escapowanie pod PowerShell '...' (pojedynczy cudzysłów -> '')
+  function escPsSingle(str) {
+    return String(str == null ? '' : str).replace(/'/g, "''");
+  }
+
+  // Escapowanie pod argument Win+R powershell -Command "..."
+  function escPsInDouble(str) {
+    return String(str == null ? '' : str).replace(/\\/g, '\\').replace(/"/g, '\\"');
+  }
+
+  // Escapowanie pod POSIX shell (macOS/Linux) '...'
+  function escPosixSingle(str) {
+    return String(str == null ? '' : str).replace(/'/g, "'\\''");
+  }
+
+  // Rozwijanie tyldy ~ na $HOME do bezpiecznego użycia w podwójnych cudzysłowach POSIX
+  function toPosixPathDouble(rawPath) {
+    const clean = String(rawPath || '').trim().replace(/"/g, '\\"');
+    if (clean === '~') return '$HOME';
+    if (clean.startsWith('~/')) return `$HOME/${clean.slice(2)}`;
+    return clean || '$HOME';
+  }
+
+  // Bezpieczne ujęcie ścieżki Windows w cudzysłów jeśli zawiera spacje
+  function quoteWinArg(val) {
+    const s = String(val || '').trim();
+    if (!s) return '';
+    if (/^".*"$/.test(s)) return s;
+    return /\s/.test(s) ? `"${s}"` : s;
+  }
+
   function formatHotkeyLine(mods, key) {
     const order = ['CTRL', 'ALT', 'SHIFT', 'GUI'];
     const active = order.filter((m) => Array.isArray(mods) && mods.includes(m));
@@ -86,7 +120,6 @@
     if (!step || step.type !== 'HOTKEY') return false;
     const mods = Array.isArray(step.mods) ? step.mods : [];
     const k = String(step.key || '').trim().toUpperCase();
-    // Win+R, Cmd+Space, Ctrl+Alt+T, Alt+F2, Ctrl+Shift+Enter (UAC)
     if (mods.includes('GUI') && (k === 'R' || k === 'SPACE')) return true;
     if (mods.includes('CTRL') && mods.includes('ALT') && k === 'T') return true;
     if (mods.includes('ALT') && k === 'F2') return true;
@@ -104,7 +137,632 @@
   }
 
   // =========================================================================
-  // 2. KOMPILATOR DUCKYSCRIPT 1.0 + AUDYTOR BŁĘDÓW I OSTRZEŻEŃ
+  // 2. POMOCNIKI USTAWIEŃ INDYWIDUALNYCH KAFELKA (opts)
+  // =========================================================================
+  function getStepOpts(step) {
+    const dane = D();
+    if (dane && typeof dane.normalizeStepOpts === 'function') {
+      return dane.normalizeStepOpts(step && step.opts);
+    }
+    const o = (step && step.opts) || {};
+    return {
+      repeat: clampInt(o.repeat, 1, 99, 1),
+      delayBefore: clampInt(o.delayBefore, 0, 60000, 0),
+      delayAfter: clampInt(o.delayAfter, 0, 60000, 0),
+      charDelay: clampInt(o.charDelay, 0, 5000, 0),
+      plMode: ['inherit', 'ascii', 'altstring', 'raw'].includes(o.plMode) ? o.plMode : 'inherit',
+      note: String(o.note || '')
+    };
+  }
+
+  function hasCustomOpts(step) {
+    const o = getStepOpts(step);
+    return (
+      o.repeat > 1 ||
+      o.delayBefore > 0 ||
+      o.delayAfter > 0 ||
+      o.charDelay > 0 ||
+      o.plMode !== 'inherit' ||
+      o.note.trim().length > 0
+    );
+  }
+
+  function getStepOptBadges(step) {
+    const o = getStepOpts(step);
+    const out = [];
+    if (o.repeat > 1) out.push({ text: `×${o.repeat}`, kind: 'accent' });
+    if (o.delayBefore > 0) out.push({ text: `${o.delayBefore}ms→`, kind: 'time' });
+    if (o.delayAfter > 0) out.push({ text: `+${o.delayAfter}ms`, kind: 'time' });
+    if (o.charDelay > 0) out.push({ text: `${o.charDelay}ms/zn`, kind: 'time' });
+    if (o.plMode !== 'inherit') out.push({ text: o.plMode.toUpperCase(), kind: 'accent' });
+    if (o.note.trim()) out.push({ text: 'REM', kind: 'accent' });
+    return out;
+  }
+
+  // =========================================================================
+  // 3. KOMPILATOR INTELIGENTNYCH BLOKÓW (12 SMART BLOCKS -> DUCKYSCRIPT)
+  // =========================================================================
+  function compileSmartStep(step, env) {
+    const { os, emitText, addLine, addDelay, addSim, addWarn } = env;
+
+    // Pomocnik otwierania okna Run / Spotlight / Terminal
+    const openWinRun = () => {
+      addLine('GUI r', 45);
+      addDelay(600);
+    };
+
+    const openWinUacConfirm = (waitAfter = 1100) => {
+      addDelay(200);
+      addLine('CTRL-SHIFT ENTER', 50);
+      addDelay(1300);
+      addLine('LEFT', 35);
+      addDelay(250);
+      addLine('ENTER', 35);
+      if (waitAfter > 0) addDelay(waitAfter);
+    };
+
+    const openMacTerminal = (waitMs = 950) => {
+      addLine('GUI SPACE', 45);
+      addDelay(500);
+      emitText('Terminal', true);
+      addDelay(waitMs);
+    };
+
+    const openLinuxTerminal = (waitMs = 800) => {
+      addLine('CTRL-ALT t', 45);
+      addDelay(waitMs);
+    };
+
+    const runWinPs = (psCmd, opts = {}) => {
+      const asAdmin = Boolean(opts.asAdmin);
+      const keepOpen = Boolean(opts.keepOpen);
+      const minimized = Boolean(opts.minimized);
+      const waitMs = clampInt(opts.waitMs, 200, 15000, 950);
+
+      // Jeśli krótka komenda, bez admina i jednorazowa — możemy użyć szybkiego Win+R
+      const winFlag = minimized ? '-w min ' : '';
+      const noExitFlag = keepOpen ? '-NoExit ' : '';
+      const directRunLine = `powershell -NoProfile ${winFlag}${noExitFlag}-Command "${escPsInDouble(psCmd)}"`;
+
+      if (!asAdmin && directRunLine.length <= WIN_RUN_SAFE_LIMIT && !psCmd.includes('\n')) {
+        openWinRun();
+        emitText(directRunLine, true);
+        if (waitMs > 0) addDelay(waitMs);
+        return;
+      }
+
+      // Bezpieczna ścieżka przez pełne okno PowerShell (omija limit 259 znaków Win+R)
+      openWinRun();
+      if (asAdmin) {
+        emitText('powershell', false);
+        openWinUacConfirm(waitMs);
+      } else {
+        emitText('powershell', true);
+        addDelay(waitMs);
+      }
+      emitText(psCmd, true);
+      if (!keepOpen) {
+        addDelay(350);
+        emitText('exit', true);
+      }
+    };
+
+    switch (step.type) {
+      // 1. URUCHOM PROGRAM
+      case 'SMART_RUN_APP': {
+        const app = String(step.app || '').trim();
+        const args = String(step.args || '').trim();
+        const waitMs = clampInt(step.waitMs, 0, 30000, 800);
+        if (!app) {
+          addWarn('Podaj nazwę lub ścieżkę programu do uruchomienia.');
+          return;
+        }
+        const fullCmd = args ? `${quoteWinArg(app)} ${args}` : quoteWinArg(app);
+        addSim(`[PROGRAM: ${app}${args ? ' ' + args : ''}${step.asAdmin ? ' (Admin)' : ''}]\n`);
+
+        if (os === 'windows') {
+          openWinRun();
+          if (step.asAdmin) {
+            emitText(fullCmd, false);
+            openWinUacConfirm(waitMs);
+          } else {
+            emitText(fullCmd, true);
+            if (waitMs > 0) addDelay(waitMs);
+          }
+        } else if (os === 'macos') {
+          if (!args && !step.asAdmin) {
+            addLine('GUI SPACE', 45);
+            addDelay(500);
+            emitText(app, true);
+            if (waitMs > 0) addDelay(waitMs);
+          } else {
+            openMacTerminal(900);
+            const macCmd = step.asAdmin
+              ? `sudo open -a "${app.replace(/"/g, '\\"')}"${args ? ` --args ${args}` : ''}`
+              : `open -a "${app.replace(/"/g, '\\"')}"${args ? ` --args ${args}` : ''}`;
+            emitText(macCmd, true);
+            if (waitMs > 0) addDelay(waitMs);
+          }
+        } else {
+          if (!args && !step.asAdmin) {
+            addLine('ALT F2', 45);
+            addDelay(600);
+            emitText(app, true);
+            if (waitMs > 0) addDelay(waitMs);
+          } else {
+            openLinuxTerminal(800);
+            const linCmd = `${step.asAdmin ? 'sudo ' : ''}${app}${args ? ' ' + args : ''} >/dev/null 2>&1 &`;
+            emitText(linCmd, true);
+            if (waitMs > 0) addDelay(waitMs);
+          }
+        }
+        return;
+      }
+
+      // 2. OTWÓRZ FOLDER
+      case 'SMART_OPEN_FOLDER': {
+        const path = String(step.path || '').trim();
+        const waitMs = clampInt(step.waitMs, 0, 30000, 700);
+        if (!path) {
+          addWarn('Podaj ścieżkę folderu do otwarcia.');
+          return;
+        }
+        addSim(`[FOLDER: ${path}]\n`);
+
+        if (os === 'windows') {
+          openWinRun();
+          emitText(`explorer ${quoteWinArg(path)}`, true);
+          if (waitMs > 0) addDelay(waitMs);
+        } else if (os === 'macos') {
+          openMacTerminal(900);
+          emitText(`open "${toPosixPathDouble(path)}" && exit`, true);
+          if (waitMs > 0) addDelay(waitMs);
+        } else {
+          openLinuxTerminal(800);
+          emitText(`xdg-open "${toPosixPathDouble(path)}" >/dev/null 2>&1 & exit`, true);
+          if (waitMs > 0) addDelay(waitMs);
+        }
+        return;
+      }
+
+      // 3. OTWÓRZ STRONĘ WWW
+      case 'SMART_OPEN_URL': {
+        let url = String(step.url || '').trim();
+        const browser = String(step.browser || 'default');
+        const incognito = Boolean(step.incognito);
+        const waitMs = clampInt(step.waitMs, 0, 30000, 700);
+
+        if (!url) {
+          addWarn('Podaj adres URL strony do otwarcia.');
+          return;
+        }
+        if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(url)) {
+          url = `https://${url}`;
+        }
+        addSim(`[URL: ${url}${incognito ? ' (Incognito)' : ''}]\n`);
+
+        if (os === 'windows') {
+          openWinRun();
+          if (browser === 'default' && !incognito) {
+            emitText(url, true);
+          } else {
+            const bMap = {
+              default: incognito ? `msedge --inprivate "${url}"` : url,
+              chrome:  `chrome ${incognito ? '--incognito ' : ''}"${url}"`,
+              edge:    `msedge ${incognito ? '--inprivate ' : ''}"${url}"`,
+              firefox: `firefox ${incognito ? '-private-window ' : ''}"${url}"`,
+              brave:   `brave ${incognito ? '--incognito ' : ''}"${url}"`
+            };
+            emitText(bMap[browser] || url, true);
+          }
+          if (waitMs > 0) addDelay(waitMs);
+        } else if (os === 'macos') {
+          openMacTerminal(900);
+          let cmd = `open "${url}"`;
+          if (browser === 'chrome') cmd = `open -na "Google Chrome" --args ${incognito ? '--incognito ' : ''}"${url}"`;
+          else if (browser === 'firefox') cmd = `open -na "Firefox" --args ${incognito ? '-private-window ' : ''}"${url}"`;
+          else if (browser === 'brave') cmd = `open -na "Brave Browser" --args ${incognito ? '--incognito ' : ''}"${url}"`;
+          else if (browser === 'edge') cmd = `open -na "Microsoft Edge" --args ${incognito ? '--inprivate ' : ''}"${url}"`;
+          emitText(`${cmd} && exit`, true);
+          if (waitMs > 0) addDelay(waitMs);
+        } else {
+          openLinuxTerminal(800);
+          const bMap = {
+            default: `xdg-open "${url}" >/dev/null 2>&1 &`,
+            chrome:  `google-chrome ${incognito ? '--incognito ' : ''}"${url}" >/dev/null 2>&1 &`,
+            firefox: `firefox ${incognito ? '--private-window ' : ''}"${url}" >/dev/null 2>&1 &`,
+            brave:   `brave-browser ${incognito ? '--incognito ' : ''}"${url}" >/dev/null 2>&1 &`,
+            edge:    `microsoft-edge ${incognito ? '--inprivate ' : ''}"${url}" >/dev/null 2>&1 &`
+          };
+          emitText(`${bMap[browser] || bMap.default} exit`, true);
+          if (waitMs > 0) addDelay(waitMs);
+        }
+        return;
+      }
+
+      // 4. POLECENIE W KONSOLI (PowerShell / CMD / Terminal)
+      case 'SMART_SHELL_CMD': {
+        const shell = String(step.shell || 'powershell');
+        const command = String(step.command || '').trim();
+        const asAdmin = Boolean(step.asAdmin);
+        const keepOpen = step.keepOpen !== false;
+        const minimized = Boolean(step.minimized);
+        const waitMs = clampInt(step.waitMs, 200, 30000, 900);
+
+        if (!command) {
+          addWarn('Wpisz polecenie do uruchomienia w konsoli.');
+          return;
+        }
+        addSim(`[KONSOLA (${shell}): ${command}]\n`);
+
+        if (os === 'windows') {
+          if (shell === 'powershell') {
+            runWinPs(command, { asAdmin, keepOpen, minimized, waitMs });
+          } else {
+            const bin = shell === 'wt' ? 'wt' : 'cmd';
+            if (bin === 'cmd' && minimized && !asAdmin && command.length <= 180) {
+              openWinRun();
+              emitText(`cmd /c start /min cmd ${keepOpen ? '/k' : '/c'} "${command.replace(/"/g, '\\"')}"`, true);
+              addDelay(waitMs);
+            } else {
+              openWinRun();
+              if (asAdmin) {
+                emitText(bin, false);
+                openWinUacConfirm(waitMs);
+              } else {
+                emitText(bin, true);
+                addDelay(waitMs);
+              }
+              emitText(command, true);
+              if (!keepOpen) {
+                addDelay(350);
+                emitText('exit', true);
+              }
+            }
+          }
+        } else if (os === 'macos') {
+          openMacTerminal(waitMs);
+          emitText(asAdmin ? `sudo ${command}` : command, true);
+          if (!keepOpen) {
+            addDelay(350);
+            emitText('exit', true);
+          }
+        } else {
+          openLinuxTerminal(waitMs);
+          emitText(asAdmin ? `sudo ${command}` : command, true);
+          if (!keepOpen) {
+            addDelay(350);
+            emitText('exit', true);
+          }
+        }
+        return;
+      }
+
+      // 5. UTWÓRZ PLIK TEKSTOWY NA DYSKU
+      case 'SMART_CREATE_FILE': {
+        const path = String(step.path || '').trim();
+        const content = String(step.content == null ? '' : step.content);
+        const openAfter = Boolean(step.openAfter);
+        const waitMs = clampInt(step.waitMs, 200, 15000, 700);
+
+        if (!path) {
+          addWarn('Podaj ścieżkę docelową pliku (np. %USERPROFILE%\\Desktop\\notatka.txt).');
+          return;
+        }
+        addSim(`[UTWORZ PLIK: ${path}]\n`);
+
+        if (os === 'windows') {
+          const linesArr = content.split(/\r?\n/).map((ln) => `'${escPsSingle(ln)}'`);
+          const psJoined = linesArr.length > 1
+            ? `(${linesArr.join(', ')}) -join [Environment]::NewLine`
+            : (linesArr[0] || "''");
+          const psScript = `$p=[Environment]::ExpandEnvironmentVariables('${escPsSingle(path)}'); [IO.File]::WriteAllText($p, ${psJoined}, [Text.UTF8Encoding]::new($false))${openAfter ? '; Start-Process $p' : ''}`;
+          runWinPs(psScript, { asAdmin: false, keepOpen: false, minimized: true, waitMs });
+        } else if (os === 'macos') {
+          openMacTerminal(900);
+          const p = toPosixPathDouble(path);
+          emitText(`cat << 'MECEPY_EOF' > "${p}"`, true);
+          content.split(/\r?\n/).forEach((ln) => emitText(ln, true));
+          emitText('MECEPY_EOF', true);
+          if (openAfter) {
+            addDelay(250);
+            emitText(`open "${p}"`, true);
+          }
+          addDelay(250);
+          emitText('exit', true);
+          if (waitMs > 0) addDelay(waitMs);
+        } else {
+          openLinuxTerminal(800);
+          const p = toPosixPathDouble(path);
+          emitText(`cat << 'MECEPY_EOF' > "${p}"`, true);
+          content.split(/\r?\n/).forEach((ln) => emitText(ln, true));
+          emitText('MECEPY_EOF', true);
+          if (openAfter) {
+            addDelay(250);
+            emitText(`xdg-open "${p}" >/dev/null 2>&1 &`, true);
+          }
+          addDelay(250);
+          emitText('exit', true);
+          if (waitMs > 0) addDelay(waitMs);
+        }
+        return;
+      }
+
+      // 6. SCHOWEK + WKLEJ
+      case 'SMART_CLIPBOARD': {
+        const text = String(step.text == null ? '' : step.text);
+        const pasteNow = step.pasteNow !== false;
+        const pressEnter = Boolean(step.pressEnter);
+
+        if (!text.length) {
+          addWarn('Wpisz tekst do skopiowania do schowka.');
+          return;
+        }
+        addSim(`[SCHOWEK: "${text.slice(0, 48)}${text.length > 48 ? '...' : ''}"]\n`);
+
+        if (os === 'windows') {
+          const psCmd = `Set-Clipboard -Value '${escPsSingle(text.replace(/\r?\n/g, '`r`n'))}'`;
+          runWinPs(psCmd, { asAdmin: false, keepOpen: false, minimized: true, waitMs: 650 });
+          if (pasteNow) {
+            addLine('CTRL v', 45);
+            if (pressEnter) {
+              addDelay(150);
+              addLine('ENTER', 35);
+            }
+          }
+        } else if (os === 'macos') {
+          openMacTerminal(850);
+          emitText(`printf '%s' '${escPosixSingle(text)}' | pbcopy && exit`, true);
+          addDelay(450);
+          if (pasteNow) {
+            addLine('GUI v', 45);
+            if (pressEnter) {
+              addDelay(150);
+              addLine('ENTER', 35);
+            }
+          }
+        } else {
+          openLinuxTerminal(800);
+          emitText(`printf '%s' '${escPosixSingle(text)}' | (xclip -selection clipboard 2>/dev/null || wl-copy) && exit`, true);
+          addDelay(450);
+          if (pasteNow) {
+            addLine('CTRL v', 45);
+            if (pressEnter) {
+              addDelay(150);
+              addLine('ENTER', 35);
+            }
+          }
+        }
+        return;
+      }
+
+      // 7. OKNO KOMUNIKATU (POPUP)
+      case 'SMART_POPUP': {
+        const title = String(step.title || 'MECEPY BadUSB').trim();
+        const message = String(step.message || 'Gotowe!').trim();
+        const iconType = step.iconType || 'info';
+
+        addSim(`[POPUP (${iconType}): ${title} — ${message}]\n`);
+
+        if (os === 'windows') {
+          const iconMap = { info: 'Information', warn: 'Warning', error: 'Error' };
+          const ic = iconMap[iconType] || 'Information';
+          const psCmd = `Add-Type -AssemblyName System.Windows.Forms;[System.Windows.Forms.MessageBox]::Show('${escPsSingle(message)}','${escPsSingle(title)}','OK','${ic}')`;
+          runWinPs(psCmd, { asAdmin: false, keepOpen: false, minimized: true, waitMs: 500 });
+        } else if (os === 'macos') {
+          openMacTerminal(850);
+          const ic = iconType === 'error' ? 'stop' : (iconType === 'warn' ? 'caution' : 'note');
+          const mEsc = message.replace(/"/g, '\\"');
+          const tEsc = title.replace(/"/g, '\\"');
+          emitText(`osascript -e 'display dialog "${mEsc}" with title "${tEsc}" with icon ${ic} buttons {"OK"} default button "OK"' && exit`, true);
+          addDelay(400);
+        } else {
+          openLinuxTerminal(800);
+          const zFlag = iconType === 'error' ? '--error' : (iconType === 'warn' ? '--warning' : '--info');
+          const mEsc = message.replace(/"/g, '\\"');
+          const tEsc = title.replace(/"/g, '\\"');
+          emitText(`(zenity ${zFlag} --title="${tEsc}" --text="${mEsc}" 2>/dev/null || notify-send "${tEsc}" "${mEsc}") & exit`, true);
+          addDelay(400);
+        }
+        return;
+      }
+
+      // 8. POBIERZ PLIK Z SIECI
+      case 'SMART_DOWNLOAD': {
+        const url = String(step.url || '').trim();
+        const dest = String(step.dest || '').trim();
+        const openAfter = Boolean(step.openAfter);
+        const waitMs = clampInt(step.waitMs, 300, 30000, 1200);
+
+        if (!url || !dest) {
+          addWarn('Podaj zarówno adres URL źródła, jak i ścieżkę docelową pliku.');
+          return;
+        }
+        addSim(`[POBIERZ: ${url} -> ${dest}]\n`);
+
+        if (os === 'windows') {
+          const psCmd = `$d=[Environment]::ExpandEnvironmentVariables('${escPsSingle(dest)}'); Invoke-WebRequest -Uri '${escPsSingle(url)}' -OutFile $d${openAfter ? '; Start-Process $d' : ''}`;
+          runWinPs(psCmd, { asAdmin: false, keepOpen: false, minimized: true, waitMs });
+        } else if (os === 'macos') {
+          openMacTerminal(900);
+          const d = toPosixPathDouble(dest);
+          emitText(`curl -fsSL "${url}" -o "${d}"${openAfter ? ` && open "${d}"` : ''} && exit`, true);
+          addDelay(waitMs);
+        } else {
+          openLinuxTerminal(800);
+          const d = toPosixPathDouble(dest);
+          emitText(`curl -fsSL "${url}" -o "${d}"${openAfter ? ` && xdg-open "${d}" >/dev/null 2>&1 &` : ''} && exit`, true);
+          addDelay(waitMs);
+        }
+        return;
+      }
+
+      // 9. AKCJA SYSTEMU
+      case 'SMART_SYSTEM': {
+        const act = String(step.action || 'lock');
+        addSim(`[SYSTEM: ${act}]\n`);
+
+        if (act === 'lock') {
+          if (os === 'macos') addLine('CTRL-GUI q', 45);
+          else addLine('GUI l', 45);
+        } else if (act === 'desktop') {
+          if (os === 'windows') addLine('GUI d', 45);
+          else if (os === 'macos') addLine('F11', 45);
+          else addLine('CTRL-ALT d', 45);
+        } else if (act === 'screenshot') {
+          if (os === 'windows') addLine('GUI-SHIFT s', 45);
+          else if (os === 'macos') addLine('GUI-SHIFT 3', 45);
+          else addLine('PRINTSCREEN', 45);
+        } else if (act === 'mute') {
+          addLine('MEDIA MUTE', 40);
+        } else if (act === 'vol_up') {
+          addLine('MEDIA VOLUME_UP', 40);
+          addLine('REPEAT 4', 160);
+        } else if (act === 'vol_down') {
+          addLine('MEDIA VOLUME_DOWN', 40);
+          addLine('REPEAT 4', 160);
+        } else if (act === 'taskmgr') {
+          if (os === 'windows') addLine('CTRL-SHIFT ESC', 45);
+          else if (os === 'macos') {
+            addLine('GUI SPACE', 45);
+            addDelay(500);
+            emitText('Activity Monitor', true);
+          } else {
+            openLinuxTerminal(800);
+            emitText('top', true);
+          }
+        } else if (act === 'sleep') {
+          addLine('MEDIA POWER', 45);
+        }
+        return;
+      }
+
+      // 10. STEROWANIE OKNEM
+      case 'SMART_WINDOW': {
+        const act = String(step.action || 'minimize');
+        addSim(`[OKNO: ${act}]\n`);
+
+        const mapWin = {
+          close: 'ALT F4',
+          maximize: 'GUI UP',
+          minimize: 'GUI DOWN',
+          snap_left: 'GUI LEFT',
+          snap_right: 'GUI RIGHT',
+          switch: 'ALT TAB',
+          new_tab: 'CTRL t',
+          close_tab: 'CTRL w',
+          fullscreen: 'F11'
+        };
+        const mapMac = {
+          close: 'GUI q',
+          maximize: 'CTRL-GUI f',
+          minimize: 'GUI m',
+          snap_left: 'CTRL-GUI LEFT',
+          snap_right: 'CTRL-GUI RIGHT',
+          switch: 'GUI TAB',
+          new_tab: 'GUI t',
+          close_tab: 'GUI w',
+          fullscreen: 'CTRL-GUI f'
+        };
+        const mapLin = {
+          close: 'ALT F4',
+          maximize: 'GUI UP',
+          minimize: 'GUI h',
+          snap_left: 'GUI LEFT',
+          snap_right: 'GUI RIGHT',
+          switch: 'ALT TAB',
+          new_tab: 'CTRL t',
+          close_tab: 'CTRL w',
+          fullscreen: 'F11'
+        };
+
+        const table = os === 'macos' ? mapMac : (os === 'linux' ? mapLin : mapWin);
+        addLine(table[act] || 'ALT TAB', 45);
+        return;
+      }
+
+      // 11. AUTO-FORMULARZ (Pole 1 + TAB×N + Pole 2 + Enter)
+      case 'SMART_AUTO_LOGIN': {
+        const f1 = String(step.field1 == null ? '' : step.field1);
+        const f2 = String(step.field2 == null ? '' : step.field2);
+        const tabs = clampInt(step.tabCount, 1, 10, 1);
+        const stepDelay = clampInt(step.stepDelay, 0, 5000, 150);
+        const pressEnter = step.pressEnter !== false;
+
+        if (!f1 && !f2) {
+          addWarn('Wypełnij przynajmniej jedno pole formularza.');
+          return;
+        }
+        addSim(`[AUTO-FORMULARZ: pole 1 -> TAB×${tabs} -> pole 2${pressEnter ? ' -> ENTER' : ''}]\n`);
+
+        if (f1) {
+          emitText(f1, false);
+          if (stepDelay > 0) addDelay(stepDelay);
+        }
+        if (tabs === 1) {
+          addLine('TAB', 35);
+        } else {
+          addLine('TAB', 35);
+          addLine(`REPEAT ${tabs - 1}`, 35 * (tabs - 1));
+        }
+        if (stepDelay > 0) addDelay(stepDelay);
+        if (f2) {
+          emitText(f2, pressEnter);
+        } else if (pressEnter) {
+          addLine('ENTER', 35);
+        }
+        return;
+      }
+
+      // 12. DIAGNOSTYKA PC / SIECI
+      case 'SMART_NET_DIAG': {
+        const mode = String(step.mode || 'network');
+        const saveToFile = Boolean(step.saveToFile);
+        addSim(`[DIAGNOSTYKA (${mode})${saveToFile ? ' -> plik' : ''}]\n`);
+
+        if (os === 'windows') {
+          const cmds = {
+            basic:     'Get-ComputerInfo | Select-Object CsName,OsName,OsVersion,CsProcessors,CsTotalPhysicalMemory | Format-List',
+            network:   'ipconfig /all | Select-String "Host|IPv4|Brama|Gateway|DNS"',
+            storage:   'Get-PSDrive -PSProvider FileSystem | Format-Table Name,Used,Free -AutoSize',
+            processes: 'Get-Process | Sort-Object CPU -Descending | Select-Object -First 10 Name,Id,CPU,WS | Format-Table -AutoSize'
+          };
+          const baseCmd = cmds[mode] || cmds.network;
+          const finalCmd = saveToFile
+            ? `${baseCmd} | Out-File "$env:USERPROFILE\\Desktop\\raport_pc.txt" -Encoding utf8; Start-Process "$env:USERPROFILE\\Desktop\\raport_pc.txt"`
+            : baseCmd;
+          runWinPs(finalCmd, { asAdmin: false, keepOpen: !saveToFile, minimized: saveToFile, waitMs: 1000 });
+        } else if (os === 'macos') {
+          const cmds = {
+            basic:     'sw_vers && sysctl -n machdep.cpu.brand_string && uptime',
+            network:   'ifconfig | grep "inet " && scutil --dns | head -n 20',
+            storage:   'df -h',
+            processes: 'ps aux | sort -nrk 3,3 | head -n 11'
+          };
+          const baseCmd = cmds[mode] || cmds.network;
+          openMacTerminal(950);
+          emitText(saveToFile ? `(${baseCmd}) > ~/Desktop/raport_pc.txt && open ~/Desktop/raport_pc.txt && exit` : baseCmd, true);
+        } else {
+          const cmds = {
+            basic:     'uname -a && hostnamectl && uptime && free -h',
+            network:   'ip -br a && ip r && cat /etc/resolv.conf',
+            storage:   'df -h',
+            processes: 'ps aux --sort=-%cpu | head -n 11'
+          };
+          const baseCmd = cmds[mode] || cmds.network;
+          openLinuxTerminal(800);
+          emitText(saveToFile ? `(${baseCmd}) > ~/Desktop/raport_pc.txt && xdg-open ~/Desktop/raport_pc.txt >/dev/null 2>&1 & exit` : baseCmd, true);
+        }
+        return;
+      }
+
+      default:
+        addLine(`REM Nieznany inteligentny blok: ${step.type}`, 0);
+    }
+  }
+
+  // =========================================================================
+  // 4. GŁÓWNY KOMPILATOR DUCKYSCRIPT 1.0 + AUDYTOR SPRZĘTOWY
   // =========================================================================
   function compileScript(state) {
     const dane = D();
@@ -124,11 +782,9 @@
       if (!stepWarnings[stepId].includes(msg)) stepWarnings[stepId].push(msg);
     };
 
-    const pushLine = (text) => {
-      lines.push(text);
-    };
+    const pushLine = (text) => { lines.push(text); };
 
-    // --- A. NAGŁÓWEK (LINIA 1 — KRYTYCZNE DLA PARSERA FLIPPER ZERO) ---
+    // --- A. NAGŁÓWEK (BEZWZGLĘDNIE W LINII 1) ---
     let deviceLabel = 'Default Flipper HID';
 
     if (h.mode === 'usb') {
@@ -140,8 +796,7 @@
       if (desc && !desc.includes(':')) {
         warnings.push('Nagłówek USB: zalecany format opisu to Producent:Produkt (z dwukropkiem, np. Logitech:USB Keyboard).');
       }
-      const line = desc ? `ID ${vp || '046D:C31C'} ${desc}` : `ID ${vp || '046D:C31C'}`;
-      pushLine(line);
+      pushLine(desc ? `ID ${vp || '046D:C31C'} ${desc}` : `ID ${vp || '046D:C31C'}`);
       deviceLabel = desc ? desc.split(':').pop() : (vp || 'USB HID');
     } else if (h.mode === 'bt') {
       if (!fw.bt) {
@@ -155,19 +810,16 @@
         errors.push('Nagłówek Bluetooth: niepoprawny adres MAC (wymagane 6 par HEX, np. D4:6A:6A:12:34:56).');
       }
       if (!name) {
-        warnings.push('Nagłówek Bluetooth: podaj nazwę urządzenia (np. Logitech MX Keys), aby łatwiej rozpoznać Flippera przy parowaniu.');
+        warnings.push('Nagłówek Bluetooth: wpisz nazwę urządzenia (np. Logitech MX Keys) — wymagana do poprawnego parowania.');
       }
-      const line = name ? `${cmd} ${mac || 'D4:6A:6A:12:34:56'} ${name}` : `${cmd} ${mac || 'D4:6A:6A:12:34:56'}`;
-      pushLine(line);
+      pushLine(name ? `${cmd} ${mac || 'D4:6A:6A:12:34:56'} ${name}` : `${cmd} ${mac || 'D4:6A:6A:12:34:56'}`);
       deviceLabel = name || mac || 'BT HID';
     }
 
-    // Dyrektywa DUCKY_LANG (wyłącznie Unleashed)
     if (fw.duckyLang && h.duckyLang) {
       pushLine(`DUCKY_LANG ${h.duckyLang}`);
     }
 
-    // Globalny DEFAULT_DELAY
     let curDefDelay = 0;
     const globalDefDelay = clampInt(h.defaultDelay, 0, 10000, 0);
     if (globalDefDelay > 0) {
@@ -175,7 +827,6 @@
       pushLine(`DEFAULT_DELAY ${globalDefDelay}`);
     }
 
-    // Startowy DELAY po podłączeniu HID
     let totalMs = 0;
     const initDelay = clampInt(h.initDelay, 0, 30000, 0);
     if (initDelay > 0) {
@@ -190,14 +841,15 @@
       });
     }
 
-    // --- B. KOMPILACJA I AUDYT KROKÓW ---
-    let curCharDelay = 16; // domyślne ~16 ms/znak na Flipperze
+    // --- B. KOMPILACJA KROKÓW (Z OBSŁUGĄ SMART BLOCKS I USTAWIEŃ PER-KAFELEK) ---
+    let curCharDelay = 16;
     let lastExecMs = 0;
     let lastExecStep = null;
     let firstActionChecked = false;
     let hasWaitButton = false;
     let rawPolishDetected = false;
-    let heldKeys = new Set();
+    let altstringNonWin = false;
+    const heldKeys = new Set();
     let maxHeldReached = 0;
     let holdOverflowFlag = false;
 
@@ -205,10 +857,8 @@
 
     steps.forEach((step, idx) => {
       const enabled = step.enabled !== false;
-      const stepLines = [];
-      let stepMs = 0;
-      let simText = '';
-      let isWait = false;
+      const opts = getStepOpts(step);
+      const effPlMode = opts.plMode === 'inherit' ? state.plMode : opts.plMode;
 
       if (enabled && !isStepSupportedByFw(step, state.firmware)) {
         const msg = `Krok #${idx + 1} (${step.type}) nie jest wspierany przez ${fw.name}.`;
@@ -216,265 +866,344 @@
         addStepWarn(step.id, msg);
       }
 
-      // Sprawdź, czy na początku skryptu jest opóźnienie przed pierwszą akcją HID
+      if (enabled && effPlMode === 'altstring' && state.os !== 'windows') {
+        altstringNonWin = true;
+      }
+
       if (enabled && !firstActionChecked && step.type !== 'REM' && step.type !== 'DEFAULT_DELAY' && step.type !== 'DEFAULT_STRING_DELAY') {
         firstActionChecked = true;
-        if (initDelay === 0 && step.type !== 'DELAY' && step.type !== 'WAIT_FOR_BUTTON_PRESS') {
-          warnings.push('Brak początkowego DELAY przed pierwszą akcją — zalecane 500–1000 ms, aby komputer zdążył rozpoznać klawiaturę USB/BT.');
+        if (initDelay === 0 && opts.delayBefore === 0 && step.type !== 'DELAY' && step.type !== 'WAIT_FOR_BUTTON_PRESS') {
+          warnings.push('Brak początkowego DELAY przed pierwszą akcją — ustaw 500–1000 ms w nagłówku, aby komputer rozpoznał Flippera.');
         }
       }
 
-      // Sprawdź, czy po skrócie otwierającym okno nastąpiło od razu wpisywanie tekstu bez DELAY
       if (
         enabled &&
         lastExecStep &&
         isWindowOpeningHotkey(lastExecStep) &&
+        opts.delayBefore === 0 &&
         (step.type === 'STRING' || step.type === 'STRINGLN' || step.type === 'STRING_DELAY' || step.type === 'ENTER')
       ) {
-        const msg = `Krok #${idx + 1}: brak DELAY po skrócie otwierającym okno — komputer może nie zdążyć otworzyć okna przed wpisywaniem.`;
+        const msg = `Krok #${idx + 1}: brak DELAY po skrócie otwierającym okno — dodaj DELAY lub ustaw „Opóźnienie przed” w opcjach kafelka.`;
         warnings.push(msg);
-        addStepWarn(step.id, 'Dodaj krok DELAY (400–800 ms) nad tym blokiem.');
+        addStepWarn(step.id, 'Ustaw „Opóźnienie przed” (400–800 ms) w ustawieniach tego kafelka lub dodaj blok DELAY wyżej.');
       }
 
-      const emitStringBlock = (rawText, withEnter, oneShotCharDelay = 0) => {
+      // Budowa pojedynczej iteracji kroku (linie + czas + podgląd symulacji)
+      const bodyLines = [];
+      let bodyMs = 0;
+      let bodySim = '';
+      let isWait = false;
+
+      const emitStringCore = (rawText, withEnter, explicitCharDelay = 0) => {
         const textVal = String(rawText == null ? '' : rawText);
-        if (!textVal.length) {
-          addStepWarn(step.id, 'Puste pole tekstowe — nic nie zostanie wpisane.');
-        }
         const parts = textVal.split(/\r?\n/);
-        const charMs = oneShotCharDelay > 0 ? oneShotCharDelay : curCharDelay;
+        const oneShotDelay = explicitCharDelay > 0 ? explicitCharDelay : opts.charDelay;
+        const charMs = oneShotDelay > 0 ? oneShotDelay : curCharDelay;
 
         parts.forEach((part, pIdx) => {
           const isLast = pIdx === parts.length - 1;
           const needEnter = withEnter || !isLast;
 
-          if (state.plMode === 'ascii') {
+          if (effPlMode === 'ascii') {
             const ascii = transliteratePolish(part);
-            if (oneShotCharDelay > 0) stepLines.push(`STRING_DELAY ${oneShotCharDelay}`);
-            stepLines.push(`${needEnter ? 'STRINGLN' : 'STRING'} ${ascii}`);
-            simText += ascii + (needEnter ? '\n' : '');
-            stepMs += ascii.length * charMs + curDefDelay;
-          } else if (state.plMode === 'altstring') {
-            if (oneShotCharDelay > 0) stepLines.push(`STRING_DELAY ${oneShotCharDelay}`);
-            stepLines.push(`ALTSTRING ${part}`);
-            simText += part;
-            stepMs += part.length * Math.max(charMs, 32) + curDefDelay;
+            if (oneShotDelay > 0) bodyLines.push(`STRING_DELAY ${oneShotDelay}`);
+            bodyLines.push(`${needEnter ? 'STRINGLN' : 'STRING'} ${ascii}`);
+            bodySim += ascii + (needEnter ? '\n' : '');
+            bodyMs += ascii.length * charMs + curDefDelay;
+          } else if (effPlMode === 'altstring') {
+            if (oneShotDelay > 0) bodyLines.push(`STRING_DELAY ${oneShotDelay}`);
+            bodyLines.push(`ALTSTRING ${part}`);
+            bodySim += part;
+            bodyMs += part.length * Math.max(charMs, 32) + curDefDelay;
             if (needEnter) {
-              stepLines.push('ENTER');
-              simText += '\n';
-              stepMs += 30 + curDefDelay;
+              bodyLines.push('ENTER');
+              bodySim += '\n';
+              bodyMs += 30 + curDefDelay;
             }
           } else {
-            if (hasPolishChars(part)) rawPolishDetected = true;
-            if (oneShotCharDelay > 0) stepLines.push(`STRING_DELAY ${oneShotCharDelay}`);
-            stepLines.push(`${needEnter ? 'STRINGLN' : 'STRING'} ${part}`);
-            simText += part + (needEnter ? '\n' : '');
-            stepMs += part.length * charMs + curDefDelay;
+            if (enabled && hasPolishChars(part)) rawPolishDetected = true;
+            if (oneShotDelay > 0) bodyLines.push(`STRING_DELAY ${oneShotDelay}`);
+            bodyLines.push(`${needEnter ? 'STRINGLN' : 'STRING'} ${part}`);
+            bodySim += part + (needEnter ? '\n' : '');
+            bodyMs += part.length * charMs + curDefDelay;
           }
         });
       };
 
-      switch (step.type) {
-        case 'DELAY': {
-          const ms = clampInt(step.ms, 0, 600000, 500);
-          stepLines.push(`DELAY ${ms}`);
-          stepMs = ms;
-          simText = '';
-          break;
-        }
-        case 'DEFAULT_DELAY': {
-          const ms = clampInt(step.ms, 0, 60000, 50);
-          stepLines.push(`DEFAULT_DELAY ${ms}`);
-          if (enabled) curDefDelay = ms;
-          break;
-        }
-        case 'DEFAULT_STRING_DELAY': {
-          const ms = clampInt(step.ms, 0, 5000, 25);
-          stepLines.push(`DEFAULT_STRING_DELAY ${ms}`);
-          if (enabled) curCharDelay = Math.max(12, ms);
-          break;
-        }
-        case 'STRING': {
-          emitStringBlock(step.text, false, 0);
-          break;
-        }
-        case 'STRINGLN': {
-          emitStringBlock(step.text, true, 0);
-          break;
-        }
-        case 'STRING_DELAY': {
-          const d = clampInt(step.delay, 1, 5000, 35);
-          emitStringBlock(step.text, Boolean(step.pressEnter), d);
-          break;
-        }
-        case 'HOTKEY': {
-          const hk = formatHotkeyLine(step.mods, step.key);
-          stepLines.push(hk);
-          simText = `[SKROT: ${hk}]\n`;
-          stepMs = 45 + curDefDelay;
-          break;
-        }
-        case 'ENTER': {
-          stepLines.push('ENTER');
-          simText = '\n';
-          stepMs = 30 + curDefDelay;
-          break;
-        }
-        case 'MEDIA': {
-          const mk = String(step.mediaKey || 'PLAY_PAUSE').trim().toUpperCase();
-          stepLines.push(`MEDIA ${mk}`);
-          simText = `[MEDIA: ${mk}]\n`;
-          stepMs = 40 + curDefDelay;
-          break;
-        }
-        case 'MOUSEMOVE': {
-          const x = clampInt(step.x, -127, 127, 0);
-          const y = clampInt(step.y, -127, 127, 0);
-          stepLines.push(`MOUSEMOVE ${x} ${y}`);
-          simText = `[MYSZ: ruch X=${x}, Y=${y}]\n`;
-          stepMs = 35 + curDefDelay;
-          break;
-        }
-        case 'MOUSEACTION': {
-          const act = String(step.action || 'LEFTCLICK').toUpperCase();
-          if (act === 'MOUSESCROLL') {
-            const sc = clampInt(step.scroll, -127, 127, -3);
-            stepLines.push(`MOUSESCROLL ${sc}`);
-            simText = `[MYSZ: scroll ${sc}]\n`;
-          } else {
-            stepLines.push(act);
-            simText = `[MYSZ: ${act}]\n`;
-          }
-          stepMs = 35 + curDefDelay;
-          break;
-        }
-        case 'HOLD_RELEASE': {
-          const mode = step.mode === 'RELEASE' ? 'RELEASE' : 'HOLD';
-          const key = String(step.key || 'SHIFT').trim() || 'SHIFT';
-          stepLines.push(`${mode} ${key}`);
-          simText = `[${mode}: ${key}]\n`;
-          stepMs = 25 + curDefDelay;
+      const isSmart = String(step.type || '').startsWith('SMART_');
 
-          if (enabled) {
-            if (mode === 'HOLD') {
-              heldKeys.add(key);
-              if (heldKeys.size > maxHeldReached) maxHeldReached = heldKeys.size;
-              if (heldKeys.size > (fw.maxHoldKeys || 5)) {
-                holdOverflowFlag = true;
-                addStepWarn(step.id, `Przekroczono limit Flippera (maks. ${fw.maxHoldKeys || 5} klawiszy wciśniętych naraz).`);
+      if (isSmart) {
+        compileSmartStep(step, {
+          os: state.os,
+          emitText: (txt, enter) => emitStringCore(txt, enter, 0),
+          addLine: (ln, ms = 40) => {
+            bodyLines.push(ln);
+            bodyMs += ms + curDefDelay;
+          },
+          addDelay: (ms) => {
+            const d = clampInt(ms, 0, 600000, 0);
+            if (d > 0) {
+              bodyLines.push(`DELAY ${d}`);
+              bodyMs += d;
+            }
+          },
+          addSim: (s) => { bodySim += s; },
+          addWarn: (w) => {
+            if (enabled) {
+              warnings.push(`Krok #${idx + 1}: ${w}`);
+              addStepWarn(step.id, w);
+            }
+          }
+        });
+      } else {
+        switch (step.type) {
+          case 'DELAY': {
+            const ms = clampInt(step.ms, 0, 600000, 500);
+            bodyLines.push(`DELAY ${ms}`);
+            bodyMs += ms;
+            break;
+          }
+          case 'DEFAULT_DELAY': {
+            const ms = clampInt(step.ms, 0, 60000, 50);
+            bodyLines.push(`DEFAULT_DELAY ${ms}`);
+            if (enabled) curDefDelay = ms;
+            break;
+          }
+          case 'DEFAULT_STRING_DELAY': {
+            const ms = clampInt(step.ms, 0, 5000, 25);
+            bodyLines.push(`DEFAULT_STRING_DELAY ${ms}`);
+            if (enabled) curCharDelay = Math.max(12, ms);
+            break;
+          }
+          case 'STRING': {
+            if (!String(step.text || '').length && enabled) addStepWarn(step.id, 'Puste pole tekstowe.');
+            emitStringCore(step.text, false, 0);
+            break;
+          }
+          case 'STRINGLN': {
+            if (!String(step.text || '').length && enabled) addStepWarn(step.id, 'Puste pole tekstowe.');
+            if (enabled && lastExecStep && lastExecStep.type === 'HOTKEY' && state.os === 'windows') {
+              const mods = Array.isArray(lastExecStep.mods) ? lastExecStep.mods : [];
+              if (mods.includes('GUI') && String(lastExecStep.key || '').toLowerCase() === 'r' && String(step.text || '').length > 250) {
+                addStepWarn(step.id, 'Uwaga: okno Uruchom (Win+R) ucina polecenia powyżej 259 znaków — użyj bloku „Polecenie konsoli”.');
               }
+            }
+            emitStringCore(step.text, true, 0);
+            break;
+          }
+          case 'STRING_DELAY': {
+            const d = clampInt(step.delay, 1, 5000, 35);
+            emitStringCore(step.text, Boolean(step.pressEnter), d);
+            break;
+          }
+          case 'HOTKEY': {
+            const hk = formatHotkeyLine(step.mods, step.key);
+            bodyLines.push(hk);
+            bodySim = `[SKROT: ${hk}]\n`;
+            bodyMs += 45 + curDefDelay;
+            break;
+          }
+          case 'ENTER': {
+            bodyLines.push('ENTER');
+            bodySim = '\n';
+            bodyMs += 30 + curDefDelay;
+            break;
+          }
+          case 'MEDIA': {
+            const mk = String(step.mediaKey || 'PLAY_PAUSE').trim().toUpperCase();
+            bodyLines.push(`MEDIA ${mk}`);
+            bodySim = `[MEDIA: ${mk}]\n`;
+            bodyMs += 40 + curDefDelay;
+            break;
+          }
+          case 'MOUSEMOVE': {
+            const x = clampInt(step.x, -127, 127, 0);
+            const y = clampInt(step.y, -127, 127, 0);
+            bodyLines.push(`MOUSEMOVE ${x} ${y}`);
+            bodySim = `[MYSZ: ruch X=${x}, Y=${y}]\n`;
+            bodyMs += 35 + curDefDelay;
+            break;
+          }
+          case 'MOUSEACTION': {
+            const act = String(step.action || 'LEFTCLICK').toUpperCase();
+            if (act === 'MOUSESCROLL') {
+              const sc = clampInt(step.scroll, -127, 127, -3);
+              bodyLines.push(`MOUSESCROLL ${sc}`);
+              bodySim = `[MYSZ: scroll ${sc}]\n`;
             } else {
-              if (!heldKeys.has(key)) {
-                addStepWarn(step.id, `RELEASE ${key} bez wcześniejszego HOLD ${key}.`);
+              bodyLines.push(act);
+              bodySim = `[MYSZ: ${act}]\n`;
+            }
+            bodyMs += 35 + curDefDelay;
+            break;
+          }
+          case 'HOLD_RELEASE': {
+            const mode = step.mode === 'RELEASE' ? 'RELEASE' : 'HOLD';
+            const key = String(step.key || 'SHIFT').trim() || 'SHIFT';
+            bodyLines.push(`${mode} ${key}`);
+            bodySim = `[${mode}: ${key}]\n`;
+            bodyMs += 25 + curDefDelay;
+
+            if (enabled) {
+              if (mode === 'HOLD') {
+                heldKeys.add(key);
+                if (heldKeys.size > maxHeldReached) maxHeldReached = heldKeys.size;
+                if (heldKeys.size > (fw.maxHoldKeys || 5)) {
+                  holdOverflowFlag = true;
+                  addStepWarn(step.id, `Przekroczono limit Flippera (maks. ${fw.maxHoldKeys || 5} klawiszy wciśniętych naraz).`);
+                }
+              } else {
+                if (!heldKeys.has(key)) {
+                  addStepWarn(step.id, `RELEASE ${key} bez wcześniejszego HOLD ${key}.`);
+                }
+                heldKeys.delete(key);
               }
-              heldKeys.delete(key);
             }
+            break;
           }
-          break;
-        }
-        case 'REPEAT': {
-          const cnt = clampInt(step.count, 1, 9999, 1);
-          stepLines.push(`REPEAT ${cnt}`);
-          if (enabled) {
-            if (!lastExecStep || lastExecStep.type === 'REPEAT' || lastExecStep.type === 'REM' || lastExecStep.type === 'DEFAULT_DELAY') {
-              const msg = `Krok #${idx + 1}: REPEAT nie ma poprawnej poprzedniej komendy do powtórzenia.`;
-              warnings.push(msg);
-              addStepWarn(step.id, 'Umieść REPEAT bezpośrednio pod akcją do powtórzenia.');
+          case 'REPEAT': {
+            const cnt = clampInt(step.count, 1, 9999, 1);
+            bodyLines.push(`REPEAT ${cnt}`);
+            if (enabled) {
+              if (!lastExecStep || lastExecStep.type === 'REPEAT' || lastExecStep.type === 'REM' || lastExecStep.type === 'DEFAULT_DELAY' || String(lastExecStep.type).startsWith('SMART_')) {
+                const msg = `Krok #${idx + 1}: komenda REPEAT powtarza tylko jedną ostatnią linię. Do powtarzania całych bloków użyj ustawienia „Powtórz krok” na kafelku!`;
+                warnings.push(msg);
+                addStepWarn(step.id, 'Użyj suwaka ustawień na kafelku powyżej, aby powtórzyć cały blok.');
+              }
+              bodyMs += lastExecMs * cnt;
+              bodySim = `[POWTORZ x${cnt}]\n`;
             }
-            stepMs = lastExecMs * cnt;
-            simText = `[POWTORZ x${cnt}]\n`;
+            break;
           }
-          break;
-        }
-        case 'WAIT_FOR_BUTTON_PRESS': {
-          stepLines.push('WAIT_FOR_BUTTON_PRESS');
-          if (enabled) {
-            hasWaitButton = true;
-            isWait = true;
-            simText = '[PAUZA: oczekiwanie na przycisk OK na Flipperze]\n';
+          case 'WAIT_FOR_BUTTON_PRESS': {
+            bodyLines.push('WAIT_FOR_BUTTON_PRESS');
+            if (enabled) {
+              hasWaitButton = true;
+              isWait = true;
+              bodySim = '[PAUZA: oczekiwanie na przycisk OK na Flipperze]\n';
+            }
+            break;
           }
-          break;
-        }
-        case 'ALTCHAR': {
-          const code = String(step.code || '0169').replace(/[^0-9]/g, '');
-          if (!code) {
-            addStepWarn(step.id, 'Podaj kod liczbowy Alt+Numpad (np. 0169 dla ©).');
+          case 'ALTCHAR': {
+            const code = String(step.code || '0169').replace(/[^0-9]/g, '');
+            if (!code && enabled) addStepWarn(step.id, 'Podaj kod liczbowy Alt+Numpad (np. 0169 dla ©).');
+            bodyLines.push(`ALTCHAR ${code || '0169'}`);
+            bodySim = `[ALTCHAR: ${code || '0169'}]`;
+            bodyMs += 45 + curDefDelay;
+            if (enabled && state.os !== 'windows') {
+              addStepWarn(step.id, 'ALTCHAR działa wyłącznie na Windows.');
+            }
+            break;
           }
-          stepLines.push(`ALTCHAR ${code || '0169'}`);
-          simText = `[ALTCHAR: ${code || '0169'}]`;
-          stepMs = 45 + curDefDelay;
-          if (enabled && state.os !== 'windows') {
-            addStepWarn(step.id, 'ALTCHAR działa wyłącznie na Windows.');
+          case 'GLOBE': {
+            const gk = String(step.key || 'SPACE').trim() || 'SPACE';
+            bodyLines.push(`GLOBE ${gk}`);
+            bodySim = `[GLOBE+${gk}]\n`;
+            bodyMs += 40 + curDefDelay;
+            if (enabled && state.os !== 'macos') {
+              addStepWarn(step.id, 'Klawisz GLOBE jest przeznaczony dla macOS / iPadOS.');
+            }
+            break;
           }
-          break;
-        }
-        case 'GLOBE': {
-          const gk = String(step.key || 'SPACE').trim() || 'SPACE';
-          stepLines.push(`GLOBE ${gk}`);
-          simText = `[GLOBE+${gk}]\n`;
-          stepMs = 40 + curDefDelay;
-          if (enabled && state.os !== 'macos') {
-            addStepWarn(step.id, 'Klawisz GLOBE jest przeznaczony dla macOS / iPadOS.');
+          case 'SYSRQ': {
+            const sk = String(step.key || 's').trim().charAt(0) || 's';
+            bodyLines.push(`SYSRQ ${sk}`);
+            bodySim = `[LINUX SYSRQ: ${sk}]\n`;
+            bodyMs += 40 + curDefDelay;
+            if (enabled && state.os !== 'linux') {
+              addStepWarn(step.id, 'Magic SYSRQ działa wyłącznie w systemie Linux.');
+            }
+            break;
           }
-          break;
-        }
-        case 'SYSRQ': {
-          const sk = String(step.key || 's').trim().charAt(0) || 's';
-          stepLines.push(`SYSRQ ${sk}`);
-          simText = `[LINUX SYSRQ: ${sk}]\n`;
-          stepMs = 40 + curDefDelay;
-          if (enabled && state.os !== 'linux') {
-            addStepWarn(step.id, 'Magic SYSRQ działa wyłącznie w systemie Linux.');
+          case 'REM': {
+            const remParts = String(step.text == null ? '' : step.text).split(/\r?\n/);
+            remParts.forEach((p) => bodyLines.push(`REM ${p}`));
+            break;
           }
-          break;
+          default: {
+            bodyLines.push(`REM Nieznany krok: ${step.type}`);
+            break;
+          }
         }
-        case 'REM': {
-          const remParts = String(step.text == null ? '' : step.text).split(/\r?\n/);
-          remParts.forEach((p) => stepLines.push(`REM ${p}`));
-          break;
-        }
-        default: {
-          stepLines.push(`REM Nieznany krok: ${step.type}`);
-          break;
+      }
+
+      // --- SKŁADANIE FINAŁOWYCH LINII KROKU Z UWZGLĘDNIENIEM opts ---
+      const finalStepLines = [];
+      let finalStepMs = 0;
+
+      if (opts.note.trim()) {
+        finalStepLines.push(`REM ${transliteratePolish(opts.note.trim())}`);
+      }
+      if (opts.delayBefore > 0) {
+        finalStepLines.push(`DELAY ${opts.delayBefore}`);
+        finalStepMs += opts.delayBefore;
+      }
+
+      const canUseNativeRepeat = (
+        opts.repeat > 1 &&
+        bodyLines.length === 1 &&
+        opts.delayAfter === 0 &&
+        step.type !== 'REM' &&
+        step.type !== 'DEFAULT_DELAY' &&
+        step.type !== 'DEFAULT_STRING_DELAY' &&
+        step.type !== 'REPEAT' &&
+        step.type !== 'HOLD_RELEASE'
+      );
+
+      if (canUseNativeRepeat) {
+        finalStepLines.push(bodyLines[0]);
+        finalStepLines.push(`REPEAT ${opts.repeat - 1}`);
+        finalStepMs += bodyMs * opts.repeat;
+      } else {
+        for (let r = 0; r < opts.repeat; r++) {
+          bodyLines.forEach((ln) => finalStepLines.push(ln));
+          finalStepMs += bodyMs;
+          if (opts.delayAfter > 0) {
+            finalStepLines.push(`DELAY ${opts.delayAfter}`);
+            finalStepMs += opts.delayAfter;
+          }
         }
       }
 
       if (!enabled) {
-        stepLines.forEach((ln) => pushLine(`REM [WYLACZONE] ${ln}`));
+        finalStepLines.forEach((ln) => pushLine(`REM [WYLACZONE] ${ln}`));
         return;
       }
 
-      stepLines.forEach((ln) => pushLine(ln));
-      totalMs += stepMs;
+      finalStepLines.forEach((ln) => pushLine(ln));
+      totalMs += finalStepMs;
 
       if (step.type !== 'REM' && step.type !== 'DEFAULT_DELAY' && step.type !== 'DEFAULT_STRING_DELAY') {
+        const previewLine = bodyLines[0] || finalStepLines[0] || step.type;
         simTimeline.push({
           stepId: step.id,
           stepIndex: idx + 1,
-          line: stepLines[0] || step.type,
-          delayMs: stepMs,
+          line: opts.repeat > 1 ? `${previewLine} (x${opts.repeat})` : previewLine,
+          delayMs: finalStepMs,
           isWait,
-          simText
+          simText: opts.repeat > 1 && bodySim ? `${bodySim.trimEnd()} [x${opts.repeat}]\n` : bodySim
         });
+
         if (step.type !== 'REPEAT') {
-          lastExecMs = stepMs;
+          lastExecMs = bodyMs;
           lastExecStep = step;
         }
       }
     });
 
-    // --- C. GLOBALNE KONTROLE KOŃCOWE ---
+    // --- C. GLOBALNE KONTROLE AUDYTORA ---
     if (holdOverflowFlag) {
-      errors.push(`Sprzętowy limit Flippera: wciśnięto jednocześnie ${maxHeldReached} klawiszy przez HOLD (maksymalnie 5). Dodaj brakujące RELEASE.`);
+      errors.push(`Sprzętowy limit Flippera: wciśnięto jednocześnie ${maxHeldReached} klawiszy przez HOLD (maksymalnie 5). Dodaj RELEASE.`);
     }
     if (heldKeys.size > 0) {
       warnings.push(`Niezamknięte przytrzymanie HOLD dla: ${Array.from(heldKeys).join(', ')} — dodaj blok RELEASE na końcu skryptu.`);
     }
-    if (state.plMode === 'altstring' && state.os !== 'windows') {
-      warnings.push('Tryb polskich znaków ALTSTRING działa wyłącznie na Windows. Dla macOS i Linux przełącz na ASCII lub UTF-8 (z układem pl-PL).');
+    if (altstringNonWin || (state.plMode === 'altstring' && state.os !== 'windows')) {
+      warnings.push('Tryb polskich znaków ALTSTRING działa wyłącznie na Windows. Dla macOS i Linux wybierz ASCII lub UTF-8 (z układem pl-PL).');
     }
     if (rawPolishDetected && !(fw.duckyLang && h.duckyLang === 'pl')) {
-      warnings.push('Wykryto polskie znaki w trybie UTF-8 — pamiętaj, aby na Flipperze ustawić układ klawiatury pl-PL (albo przełącz u góry na ASCII).');
+      warnings.push('Wykryto polskie znaki w trybie UTF-8 — pamiętaj, aby w aplikacji BadUSB/BadKB na Flipperze ustawić układ pl-PL (albo przełącz na ASCII).');
     }
 
     const text = lines.length > 0 ? `${lines.join('\n')}\n` : '';
@@ -496,15 +1225,19 @@
   }
 
   // =========================================================================
-  // 3. KOLOROWANIE SKŁADNI DUCKYSCRIPT (BEZPIECZNE HTML)
+  // 5. KOLOROWANIE SKŁADNI DUCKYSCRIPT
   // =========================================================================
   const HEADER_CMDS = new Set(['ID', 'BT_ID', 'BLE_ID', 'DUCKY_LANG']);
-  const TIME_CMDS = new Set(['DELAY', 'DEFAULT_DELAY', 'DEFAULTDELAY', 'DEFAULT_STRING_DELAY', 'DEFAULTSTRINGDELAY', 'STRING_DELAY', 'STRINGDELAY', 'WAIT_FOR_BUTTON_PRESS']);
+  const TIME_CMDS = new Set([
+    'DELAY', 'DEFAULT_DELAY', 'DEFAULTDELAY',
+    'DEFAULT_STRING_DELAY', 'DEFAULTSTRINGDELAY',
+    'STRING_DELAY', 'STRINGDELAY', 'WAIT_FOR_BUTTON_PRESS'
+  ]);
   const TEXT_CMDS = new Set(['STRING', 'STRINGLN', 'ALTSTRING', 'ALTCHAR', 'ALTCODE']);
 
   function highlightDuckyHtml(text) {
     if (!text || !text.trim()) {
-      return '<span class="tok-rem">REM Pusty skrypt — dodaj bloki akcji lub makro z lewego panelu</span>';
+      return '<span class="tok-rem">REM Pusty skrypt — dodaj narzędzie, blok akcji lub makro z lewego panelu</span>';
     }
     const rawLines = text.replace(/\n$/, '').split('\n');
     return rawLines.map((line) => {
@@ -531,7 +1264,7 @@
   }
 
   // =========================================================================
-  // 4. SYMULATOR WYKONANIA KROK PO KROKU
+  // 6. SYMULATOR WYKONANIA KROK PO KROKU
   // =========================================================================
   function createSimulator(compiled, hooks = {}) {
     let stopped = false;
@@ -559,13 +1292,11 @@
 
       const item = timeline[idx];
       const pct = Math.round(((idx + 1) / Math.max(1, timeline.length)) * 100);
-
       if (item.simText) buffer += item.simText;
 
-      // Przyjazne tempo symulacji (długie pauzy np. 15s skracamy do max 850 ms na podglądzie)
       let waitMs = 260;
       if (item.isWait) waitMs = 700;
-      else if (item.delayMs > 0) waitMs = Math.max(160, Math.min(850, Math.round(item.delayMs * 0.45)));
+      else if (item.delayMs > 0) waitMs = Math.max(170, Math.min(850, Math.round(item.delayMs * 0.42)));
 
       if (typeof hooks.onStep === 'function') {
         hooks.onStep({
@@ -593,11 +1324,11 @@
   }
 
   // =========================================================================
-  // 5. PARSER IMPORTU PLIKÓW .TXT (DUCKYSCRIPT) ORAZ .JSON (PROJEKT)
+  // 7. IMPORT .TXT (DUCKYSCRIPT) ORAZ .JSON (V1 i V2)
   // =========================================================================
   function parseDuckyTxt(rawText, currentHeader = {}) {
     const dane = D();
-    const mk = (type, patch) => (dane ? dane.createStepData(type, patch) : Object.assign({ type, enabled: true }, patch));
+    const mk = (type, patch) => (dane ? dane.createStepData(type, patch) : Object.assign({ type, enabled: true, opts: {} }, patch));
 
     const header = Object.assign({
       mode: 'default',
@@ -625,7 +1356,6 @@
       const cmd = (sp === -1 ? trimmed : trimmed.slice(0, sp)).toUpperCase();
       const arg = sp === -1 ? '' : trimmed.slice(sp + 1);
 
-      // Linia 1–2: Nagłówki ID / BT_ID / BLE_ID
       if (steps.length === 0 && !headerParsed && cmd === 'ID') {
         const parts = arg.trim().split(/\s+/);
         header.mode = 'usb';
@@ -658,7 +1388,6 @@
         continue;
       }
 
-      // Dwuliniowe STRING_DELAY Flippera (np. STRING_DELAY 35 \n STRINGLN tekst)
       if (cmd === 'STRING_DELAY' || cmd === 'STRINGDELAY') {
         const inlineMatch = arg.trim().match(/^(\d+)\s+(.+)$/);
         if (inlineMatch) {
@@ -722,7 +1451,6 @@
       } else if (cmd === 'SYSRQ') {
         steps.push(mk('SYSRQ', { key: arg.trim().charAt(0) || 's' }));
       } else {
-        // Kombinacje skrótów (np. CTRL-ALT t, WINDOWS r, GUI-SHIFT 3)
         const tokens = cmd.split('-');
         const modAliases = {
           CTRL: 'CTRL', CONTROL: 'CTRL',
@@ -746,7 +1474,7 @@
     return JSON.stringify({
       signature: PROJECT_SIG,
       exportedAt: new Date().toISOString(),
-      authorTool: 'MECEPY BadUSB / BadKB Studio',
+      authorTool: 'MECEPY BadUSB / BadKB Studio v2.0',
       firmware: state.firmware,
       os: state.os,
       plMode: state.plMode,
@@ -759,7 +1487,7 @@
   function parseProjectJson(rawText) {
     try {
       const obj = JSON.parse(String(rawText || ''));
-      if (!obj || obj.signature !== PROJECT_SIG || !Array.isArray(obj.steps)) {
+      if (!obj || !LEGACY_SIGS.has(obj.signature) || !Array.isArray(obj.steps)) {
         return { ok: false, reason: 'Ten plik .json nie jest projektem MECEPY BadUSB.' };
       }
       return { ok: true, data: obj };
@@ -769,11 +1497,11 @@
   }
 
   // =========================================================================
-  // 6. EKSPORT PLIKÓW (UTF-8 BEZ BOM, LF \n) I SLOTY W LOCALSTORAGE
+  // 8. EKSPORT PLIKÓW (UTF-8 BEZ BOM, LF \n) I SLOTY W LOCALSTORAGE
   // =========================================================================
   function triggerBrowserDownload(contentStr, fullFilename, mime) {
     const normalized = String(contentStr || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
-    const bytes = new TextEncoder().encode(normalized); // gwarantuje czyste UTF-8 bez BOM
+    const bytes = new TextEncoder().encode(normalized);
     const blob = new Blob([bytes], { type: mime });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -852,6 +1580,9 @@
     escHtml,
     formatHotkeyLine,
     isStepSupportedByFw,
+    getStepOpts,
+    hasCustomOpts,
+    getStepOptBadges,
     compileScript,
     highlightDuckyHtml,
     createSimulator,
