@@ -1,14 +1,14 @@
 /* ==========================================================================
-   MECEPY BadUSB / BadKB Studio — Kontroler Interfejsu Użytkownika v2.0
-   Plik: badusb-ui.js (Etap 7/9 — 30 bloków, 12 Smart Blocks, ustawienia
-   każdego kafelka, widok mobilny z zakładkami, Web Serial API, Drag & Drop,
-   Undo/Redo, Symulator, Sloty projektów i Motywy MECEPY)
+   MECEPY BadUSB / BadKB Studio — Kontroler Interfejsu Użytkownika v2.2
+   Plik: badusb-ui.js (Część 3/3 — 30 bloków, 12 Smart Blocks, ustawienia
+   każdego kafelka, bezpieczne 40 ms, ukryty znak wodny Base64 przy eksporcie
+   TXT/Schowek/USB, oznaczenie by Mecepy Studio, widok mobilny i Web Serial)
    Wymaga (w kolejności):
      1. badusb-grafika.js (window.BadUSBGrafika)
-     2. badusb-dane.js    (window.BadUSBDane)
-     3. badusb-silnik.js  (window.BadUSBSilnik)
+     2. badusb-dane.js    (window.BadUSBDane v2.2)
+     3. badusb-silnik.js  (window.BadUSBSilnik v2.2)
      4. badusb-serial.js  (window.BadUSBSerial — opcjonalnie, zalecane)
-   Autor: Mecepy (https://mecepy.github.io/)
+   Autor: Mecepy / by Mecepy Studio (https://mecepy.github.io/)
    ========================================================================== */
 (function () {
   'use strict';
@@ -122,6 +122,12 @@
     const elFileImport      = $('fileImportInput');
     const elToastHost       = $('toastHost');
 
+    // Widoczne oznaczenie „by Mecepy Studio” w banerze głównym
+    const elBannerKicker = document.querySelector('.bu-theme-kicker');
+    if (elBannerKicker) {
+      elBannerKicker.textContent = 'MECEPY · FLIPPER ZERO STUDIO v2.2 · by Mecepy Studio';
+    }
+
     // =======================================================================
     // 2. STAN APLIKACJI, HISTORIA UNDO/REDO, USTAWIENIA KAFELKÓW I SYMULACJA
     // =======================================================================
@@ -131,7 +137,7 @@
     let activeMobPane = 'editor'; // 'tools' | 'editor' | 'preview'
     let lastCompiled = null;
 
-    const openSettingsIds = new Set(); // Kafelki z rozwiniętym panelem ustawień
+    const openSettingsIds = new Set();
 
     let simController = null;
     let simState = {
@@ -190,7 +196,7 @@
             ? firstTpl.steps.map((s) => D.createStepData(s.type, s))
             : [
                 makeStep('SMART_RUN_APP', { app: 'notepad', args: '', asAdmin: false, waitMs: 900 }),
-                makeStep('STRINGLN', { text: 'Test Flipper Zero BadUSB dziala!' })
+                makeStep('STRING_DELAY', { delay: 40, text: 'Test Flipper Zero BadUSB dziala! (by Mecepy Studio)', pressEnter: true })
               ]
         )
       };
@@ -354,7 +360,7 @@
       const fw = D.FIRMWARES[state.firmware] || D.FIRMWARES.momentum;
       const osLabels = { windows: 'Windows', macos: 'macOS', linux: 'Linux' };
       if (elHudFwStatus) {
-        elHudFwStatus.textContent = `${fw.name.split(' ')[0]} · ${fw.appName} · ${osLabels[state.os] || 'Windows'}`;
+        elHudFwStatus.textContent = `${fw.name.split(' ')[0]} · ${fw.appName} · ${osLabels[state.os] || 'Windows'} · by Mecepy Studio`;
       }
     }
 
@@ -915,7 +921,7 @@
           `;
         }
 
-        // --- 18 BLOKÓW PODSTAWOWYCH ---
+        // --- 18 BLOKÓW PODSTAWOWYCH (BEZPIECZNE 40 ms) ---
         case 'DELAY':
           return `
             <div class="bu-field-row">
@@ -935,7 +941,7 @@
         case 'DEFAULT_DELAY':
           return `
             <label class="bu-field">
-              Stała przerwa po każdej kolejnej komendzie (ms)
+              Stała przerwa po każdej kolejnej komendzie (ms, zalecane ≥ 40)
               <input type="number" class="bu-input mono" data-prop="ms" min="0" max="60000" step="10" value="${Number(step.ms) || 0}" />
             </label>
           `;
@@ -943,8 +949,8 @@
         case 'DEFAULT_STRING_DELAY':
           return `
             <label class="bu-field">
-              Globalne opóźnienie między znakami w STRING / STRINGLN (ms)
-              <input type="number" class="bu-input mono" data-prop="ms" min="0" max="5000" step="5" value="${Number(step.ms) || 25}" />
+              Globalne opóźnienie między znakami w STRING / STRINGLN (ms, zalecane ≥ 40)
+              <input type="number" class="bu-input mono" data-prop="ms" min="0" max="5000" step="5" value="${Number(step.ms) || 40}" />
             </label>
           `;
 
@@ -960,8 +966,8 @@
         case 'STRING_DELAY':
           return `
             <div class="bu-field-row">
-              <label class="bu-field" style="flex:0 0 130px;">
-                Pauza / znak (ms)
+              <label class="bu-field" style="flex:0 0 140px;">
+                Pauza / znak (ms, ≥40)
                 <input type="number" class="bu-input mono" data-prop="delay" min="1" max="5000" step="5" value="${Number(step.delay) || 40}" />
               </label>
               <label class="bu-field">
@@ -1168,7 +1174,7 @@
               <input type="number" class="bu-input mono" data-opt="repeat" min="1" max="99" value="${o.repeat}" />
             </label>
             <label class="bu-field">
-              Tempo pisania tego kroku (ms/zn, 0=domyślne)
+              Tempo pisania (ms/zn, 0=domyślne, min. 40)
               <input type="number" class="bu-input mono" data-opt="charDelay" min="0" max="5000" step="5" value="${o.charDelay}" />
             </label>
             <label class="bu-field">
@@ -1319,6 +1325,7 @@
         elMobErrBadge.textContent = String(errCnt);
       }
 
+      // W podglądzie na ekranie wyświetlany jest czysty kod roboczy (ukryty znak wodny dodawany przy eksporcie)
       if (elCodeOut) elCodeOut.innerHTML = S.highlightDuckyHtml(compiled.text);
       if (elLineNums) {
         const n = Math.max(1, compiled.lineCount);
@@ -1333,6 +1340,7 @@
           <span class="bu-stat-pill">Linie: <strong>${compiled.lineCount}</strong></span>
           <span class="bu-stat-pill">Czas: <strong>~${sec}s${compiled.hasWaitButton ? '+OK' : ''}</strong></span>
           <span class="bu-stat-pill">Rozmiar: <strong>${compiled.bytes} B</strong></span>
+          <span class="bu-stat-pill" style="border-color:var(--bu-accent-border);color:var(--bu-accent);"><strong>by Mecepy Studio</strong></span>
         `;
       }
 
@@ -1345,7 +1353,7 @@
           items.push(`<div class="bu-audit-item is-warn">${S.escHtml(w)}</div>`);
         });
         if (items.length === 0 && compiled.lineCount > 0) {
-          items.push('<div class="bu-audit-item is-ok">Audyt OK — skrypt gotowy do pobrania lub wgrania po USB (UTF-8 bez BOM, LF).</div>');
+          items.push('<div class="bu-audit-item is-ok">Audyt OK — skrypt gotowy do pobrania lub wgrania po USB (UTF-8 bez BOM, LF · by Mecepy Studio).</div>');
         }
         elAuditList.innerHTML = items.join('');
       }
@@ -1473,7 +1481,7 @@
     }
 
     // =======================================================================
-    // 8. MODAL WEB SERIAL API (BEZPOŚREDNIE WGRYWANIE PO USB)
+    // 8. MODAL WEB SERIAL API (BEZPOŚREDNIE WGRYWANIE PO USB Z ZNAKIEM WODNYM)
     // =======================================================================
     const usbLogLines = [];
 
@@ -1638,7 +1646,8 @@
             return;
           }
           try {
-            const res = await USB.uploadScript(state.filename, compiled.text);
+            const exportPayload = S.buildExportScript(state, compiled);
+            const res = await USB.uploadScript(state.filename, exportPayload);
             showToast(`Wgrano ${res.name} (${res.bytes} B) do /ext/badusb/!`);
             await refreshUsbFilesList();
           } catch (err) {
@@ -1899,7 +1908,7 @@
         persistState();
         renderTopControls();
         renderLibrary();
-        renderOutputs(true); // Odświeża presety OS w Smart Blocks
+        renderOutputs(true);
       });
     });
 
@@ -2356,6 +2365,7 @@
       });
     }
 
+    // Kopiowanie gotowego skryptu (z sygnaturą i ukrytym znakiem wodnym)
     if (elBtnCopy) {
       elBtnCopy.addEventListener('click', async () => {
         const compiled = lastCompiled || S.compileScript(state);
@@ -2363,12 +2373,13 @@
           showToast('Skrypt jest pusty — dodaj najpierw kroki.');
           return;
         }
+        const exportPayload = S.buildExportScript(state, compiled);
         try {
-          await navigator.clipboard.writeText(compiled.text);
+          await navigator.clipboard.writeText(exportPayload);
           showToast('Skopiowano kod DuckyScript do schowka.');
         } catch (_e) {
           const ta = document.createElement('textarea');
-          ta.value = compiled.text;
+          ta.value = exportPayload;
           document.body.appendChild(ta);
           ta.select();
           document.execCommand('copy');
@@ -2378,6 +2389,7 @@
       });
     }
 
+    // Pobieranie pliku .txt (z sygnaturą i ukrytym znakiem wodnym)
     if (elBtnDownload) {
       elBtnDownload.addEventListener('click', () => {
         const compiled = lastCompiled || S.compileScript(state);
@@ -2389,7 +2401,8 @@
           showToast('Skrypt jest pusty — dodaj najpierw kroki.');
           return;
         }
-        const fname = S.downloadTxtFile(compiled.text, state.filename);
+        const exportPayload = S.buildExportScript(state, compiled);
+        const fname = S.downloadTxtFile(exportPayload, state.filename);
         showToast(`Pobrano ${fname} (UTF-8 bez BOM, LF).`);
       });
     }
