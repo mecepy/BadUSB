@@ -1,8 +1,8 @@
 /* ==========================================================================
    MECEPY BadUSB / BadKB Studio — Baza Danych, Smart Blocks, Makr i Szablonów
-   Plik: badusb-dane.js (Etap 4/9 v2.0 — 30 bloków: 12 inteligentnych narzędzi
-   + 18 komend DuckyScript/BadKB, profile OFW/Momentum/Unleashed, 0 emoji)
-   Autor: Mecepy (https://mecepy.github.io/)
+   Plik: badusb-dane.js (v2.2 — Bezpieczne domyślne opóźnienie 40 ms dla
+   Flipper Zero, 30 bloków: 12 inteligentnych + 18 podstawowych, 0 emoji)
+   Autor: Mecepy / by Mecepy Studio (https://mecepy.github.io/)
    Eksport globalny: window.BadUSBDane
    ========================================================================== */
 (function () {
@@ -22,7 +22,7 @@
       mouse: true,
       duckyLang: false,
       maxHoldKeys: 5,
-      hint: 'Oficjalny firmware Flipper Zero (1.x+): obsługuje USB (ID), Bluetooth (BLE_ID / BT_ID), STRING_DELAY, DEFAULT_STRING_DELAY, MEDIA, GLOBE, SYSRQ, HOLD (maks. 5 klawiszy) oraz akcje myszy.'
+      hint: 'Oficjalny firmware Flipper Zero (1.x+): obsługuje USB (ID), Bluetooth (BLE_ID / BT_ID), STRING_DELAY (min. 40 ms), DEFAULT_STRING_DELAY, MEDIA, GLOBE, SYSRQ, HOLD (maks. 5 klawiszy) oraz akcje myszy.'
     },
     momentum: {
       id: 'momentum',
@@ -34,7 +34,7 @@
       mouse: true,
       duckyLang: false,
       maxHoldKeys: 5,
-      hint: 'Momentum Firmware (silnik BadKB): pełna obsługa USB (ID) oraz Bluetooth (BT_ID / BLE_ID), myszy z przytrzymaniem przycisku, MEDIA, GLOBE, STRING_DELAY, HOLD/RELEASE oraz układu klawiatury w menu BadKB.'
+      hint: 'Momentum Firmware (silnik BadKB): pełna obsługa USB (ID) oraz Bluetooth (BT_ID / BLE_ID), myszy z przytrzymaniem przycisku, MEDIA, GLOBE, STRING_DELAY (domyślnie 40 ms), HOLD/RELEASE oraz układu klawiatury w menu BadKB.'
     },
     unleashed: {
       id: 'unleashed',
@@ -46,7 +46,7 @@
       mouse: true,
       duckyLang: true,
       maxHoldKeys: 5,
-      hint: 'Unleashed Firmware (silnik BadKB): obsługuje pełny zestaw komend USB/Bluetooth, akcje myszy, MEDIA, STRING_DELAY oraz opcjonalną dyrektywę DUCKY_LANG do wymuszenia układu klawiatury.'
+      hint: 'Unleashed Firmware (silnik BadKB): obsługuje pełny zestaw komend USB/Bluetooth, akcje myszy, MEDIA, STRING_DELAY (domyślnie 40 ms) oraz opcjonalną dyrektywę DUCKY_LANG do wymuszenia układu klawiatury.'
     }
   });
 
@@ -152,7 +152,6 @@
     { key: 'k', label: 'SYSRQ k — Zabij procesy na bieżącym TTY' }
   ]);
 
-  // Podpowiedzi dla Smart Blocks
   const SMART_APP_PRESETS = Object.freeze({
     windows: [
       { value: 'notepad', label: 'Notatnik (notepad)' },
@@ -262,7 +261,7 @@
     // --- KATEGORIA 2: TEKST I KLAWIATURA (9 PODSTAWOWYCH) ---
     { type: 'STRINGLN',          cat: 'basic', smart: false, label: 'Tekst + Enter',    sub: 'STRINGLN',              code: 'STRINGLN',     badge: 'b-text',  icon: 'textEnter', badkb: false },
     { type: 'STRING',            cat: 'basic', smart: false, label: 'Wpisz tekst',      sub: 'STRING (bez Enter)',    code: 'STRING',       badge: 'b-text',  icon: 'text',      badkb: false },
-    { type: 'STRING_DELAY',      cat: 'basic', smart: false, label: 'Wolny tekst',      sub: 'STRING_DELAY ms',       code: 'STRING_DELAY', badge: 'b-text',  icon: 'slowText',  badkb: false },
+    { type: 'STRING_DELAY',      cat: 'basic', smart: false, label: 'Wolny tekst',      sub: 'STRING_DELAY 40 ms',    code: 'STRING_DELAY', badge: 'b-text',  icon: 'slowText',  badkb: false },
     { type: 'HOTKEY',            cat: 'basic', smart: false, label: 'Skrót klaw.',      sub: 'CTRL / ALT / GUI',      code: 'HOTKEY',       badge: 'b-key',   icon: 'keyboard',  badkb: false },
     { type: 'ENTER',             cat: 'basic', smart: false, label: 'Klawisz Enter',    sub: 'Pojedynczy ENTER',      code: 'ENTER',        badge: 'b-key',   icon: 'enter',     badkb: false },
     { type: 'HOLD_RELEASE',      cat: 'basic', smart: false, label: 'Przytrzymaj',      sub: 'HOLD / RELEASE',        code: 'HOLD/RELEASE', badge: 'b-key',   icon: 'hold',      badkb: false },
@@ -278,7 +277,7 @@
     // --- KATEGORIA 4: CZAS I STEROWANIE (6 FLOW) ---
     { type: 'DELAY',             cat: 'flow',  smart: false, label: 'Opóźnienie',       sub: 'Pauza w milisekundach', code: 'DELAY',        badge: 'b-time',  icon: 'delay',     badkb: false },
     { type: 'DEFAULT_DELAY',     cat: 'flow',  smart: false, label: 'Stałe opóźn.',     sub: 'Po każdej komendzie',   code: 'DEFAULT_DELAY',badge: 'b-time',  icon: 'clock',     badkb: false },
-    { type: 'DEFAULT_STRING_DELAY', cat: 'flow', smart: false, label: 'Tempo pisania',  sub: 'Pauza między znakami',  code: 'DEF_STR_DELAY',badge: 'b-time',  icon: 'slowText',  badkb: false },
+    { type: 'DEFAULT_STRING_DELAY', cat: 'flow', smart: false, label: 'Tempo pisania',  sub: 'Pauza 40 ms / znak',    code: 'DEF_STR_DELAY',badge: 'b-time',  icon: 'slowText',  badkb: false },
     { type: 'REPEAT',            cat: 'flow',  smart: false, label: 'Powtórz krok',     sub: 'REPEAT poprzedni',      code: 'REPEAT',       badge: 'b-flow',  icon: 'repeat',    badkb: false },
     { type: 'WAIT_FOR_BUTTON_PRESS', cat: 'flow', smart: false, label: 'Czekaj na OK',  sub: 'Pauza na przycisk',     code: 'WAIT_BUTTON',  badge: 'b-flow',  icon: 'pause',     badkb: false },
     { type: 'REM',               cat: 'flow',  smart: false, label: 'Komentarz',        sub: 'Notatka w kodzie',      code: 'REM',          badge: 'b-rem',   icon: 'comment',   badkb: false }
@@ -286,35 +285,33 @@
 
   const COMMAND_MAP = new Map(COMMAND_DEFS.map((c) => [c.type, c]));
 
-  // Domyślne ustawienia indywidualne (dla każdego kafelka)
   const DEFAULT_STEP_OPTS = Object.freeze({
-    repeat: 1,          // 1..99 (powtórzenie tego jednego kroku)
-    delayBefore: 0,     // dodatkowe DELAY przed tym krokiem (ms)
-    delayAfter: 0,      // dodatkowe DELAY po tym kroku (ms)
-    charDelay: 0,       // indywidualne STRING_DELAY (ms, 0 = domyślne)
-    plMode: 'inherit',  // 'inherit' | 'ascii' | 'altstring' | 'raw'
-    note: ''            // własny komentarz REM dodawany nad tym krokiem
+    repeat: 1,
+    delayBefore: 0,
+    delayAfter: 0,
+    charDelay: 0,
+    plMode: 'inherit',
+    note: ''
   });
 
+  // Bezpieczne domyślne wartości czasowe (min. 40 ms dla STRING_DELAY / DEFAULT_STRING_DELAY)
   const STEP_DEFAULTS = Object.freeze({
-    // Smart Blocks
     SMART_RUN_APP:     { app: 'notepad', args: '', asAdmin: false, waitMs: 800 },
     SMART_OPEN_FOLDER: { path: '%USERPROFILE%\\Desktop', waitMs: 700 },
     SMART_OPEN_URL:    { url: 'https://mecepy.github.io/', browser: 'default', incognito: false, waitMs: 700 },
     SMART_SHELL_CMD:   { shell: 'powershell', command: 'hostname; Get-Date', asAdmin: false, keepOpen: true, minimized: false, waitMs: 900 },
-    SMART_CREATE_FILE: { path: '%USERPROFILE%\\Desktop\\notatka.txt', content: 'Utworzono przez Flipper Zero\nMECEPY BadUSB Studio', openAfter: true, waitMs: 600 },
+    SMART_CREATE_FILE: { path: '%USERPROFILE%\\Desktop\\notatka.txt', content: 'Utworzono przez Flipper Zero\nby Mecepy Studio', openAfter: true, waitMs: 600 },
     SMART_CLIPBOARD:   { text: 'Tekst wklejony ze schowka przez Flipper Zero', pasteNow: true, pressEnter: false },
-    SMART_POPUP:       { title: 'MECEPY BadUSB', message: 'Test zakonczenia skryptu Flipper Zero!', iconType: 'info' },
+    SMART_POPUP:       { title: 'MECEPY BadUSB', message: 'Skrypt zakonczony! (by Mecepy Studio)', iconType: 'info' },
     SMART_DOWNLOAD:    { url: 'https://example.com/plik.txt', dest: '%USERPROFILE%\\Downloads\\plik.txt', openAfter: false, waitMs: 1200 },
     SMART_SYSTEM:      { action: 'lock' },
     SMART_WINDOW:      { action: 'minimize' },
     SMART_AUTO_LOGIN:  { field1: 'uzytkownik@example.com', field2: 'MojeHaslo123', tabCount: 1, pressEnter: true, stepDelay: 150 },
     SMART_NET_DIAG:    { mode: 'network', saveToFile: false },
 
-    // Podstawowe
     DELAY:                { ms: 500 },
     DEFAULT_DELAY:        { ms: 50 },
-    DEFAULT_STRING_DELAY: { ms: 25 },
+    DEFAULT_STRING_DELAY: { ms: 40 },
     STRING:               { text: 'Hello Flipper Zero' },
     STRINGLN:             { text: 'echo Hello Flipper Zero' },
     STRING_DELAY:         { delay: 40, text: 'Wolne, bezpieczne wpisywanie', pressEnter: true },
@@ -387,10 +384,10 @@
       {
         id: 'win_notepad_test',
         title: 'Szybki test w Notatniku',
-        desc: 'Uruchamia Notatnik i wpisuje testową wiadomość.',
+        desc: 'Uruchamia Notatnik i wpisuje testową wiadomość (40 ms/znak).',
         steps: [
           { type: 'SMART_RUN_APP', app: 'notepad', args: '', asAdmin: false, waitMs: 900 },
-          { type: 'STRINGLN', text: 'Czesc! Test Flipper Zero BadUSB / BadKB dziala poprawnie.' }
+          { type: 'STRING_DELAY', delay: 40, text: 'Czesc! Test Flipper Zero BadUSB / BadKB dziala poprawnie.', pressEnter: true }
         ]
       },
       {
@@ -406,7 +403,7 @@
         title: 'Wyświetl komunikat (Popup)',
         desc: 'Pokazuje okno informacyjne Windows z własną treścią.',
         steps: [
-          { type: 'SMART_POPUP', title: 'Flipper Zero', message: 'Skrypt wykonany pomyslnie!', iconType: 'info' }
+          { type: 'SMART_POPUP', title: 'Flipper Zero', message: 'Skrypt wykonany pomyslnie! (by Mecepy Studio)', iconType: 'info' }
         ]
       },
       {
@@ -458,7 +455,7 @@
         title: 'Okno komunikatu macOS (osascript)',
         desc: 'Wyświetla natywne okno dialogowe macOS.',
         steps: [
-          { type: 'SMART_POPUP', title: 'Flipper Zero', message: 'Test macOS zakonczony!', iconType: 'info' }
+          { type: 'SMART_POPUP', title: 'Flipper Zero', message: 'Test macOS zakonczony! (by Mecepy Studio)', iconType: 'info' }
         ]
       },
       {
@@ -517,7 +514,7 @@
   });
 
   // =========================================================================
-  // 6. PEŁNE SZABLONY SKRYPTÓW (V2.0 — Z INTELIGENTNYMI BLOKAMI)
+  // 6. PEŁNE SZABLONY SKRYPTÓW (BEZPIECZNE 40 ms + BY MECEPY STUDIO)
   // =========================================================================
   const TEMPLATES = Object.freeze([
     {
@@ -525,12 +522,12 @@
       os: 'windows',
       filename: 'test_notatnik',
       title: 'Pierwszy test Flippera (Smart + Notatnik)',
-      desc: 'Uruchamia Notatnik inteligentnym blokiem, wpisuje tekst i pokazuje komunikat OK.',
+      desc: 'Uruchamia Notatnik inteligentnym blokiem i bezpiecznie wpisuje tekst (40 ms/znak).',
       header: { mode: 'usb', vidPid: '046D:C31C', usbDesc: 'Logitech:USB Keyboard', initDelay: '1000', defaultDelay: '' },
       steps: [
         { type: 'SMART_RUN_APP', app: 'notepad', args: '', asAdmin: false, waitMs: 900 },
-        { type: 'STRING_DELAY', delay: 30, text: 'Flipper Zero polaczyl sie jako klawiatura HID!', pressEnter: true },
-        { type: 'STRINGLN', text: 'Wygenerowano w MECEPY BadUSB Studio v2.0.' }
+        { type: 'STRING_DELAY', delay: 40, text: 'Flipper Zero polaczyl sie jako klawiatura HID!', pressEnter: true },
+        { type: 'STRINGLN', text: 'Wygenerowano w MECEPY BadUSB Studio (by Mecepy Studio).' }
       ]
     },
     {
@@ -600,7 +597,7 @@
         {
           type: 'SMART_CREATE_FILE',
           path: '%USERPROFILE%\\Desktop\\flipper_notatka.txt',
-          content: 'Czesc!\nTen plik powstal automatycznie z Flipper Zero.\nAutor narzedzia: Mecepy.',
+          content: 'Czesc!\nTen plik powstal automatycznie z Flipper Zero.\nWygenerowano: by Mecepy Studio (mecepy.github.io).',
           openAfter: true,
           waitMs: 700
         }
