@@ -1,13 +1,12 @@
 /* ==========================================================================
-   MECEPY BadUSB / BadKB Studio — Kontroler Interfejsu Użytkownika v2.2
-   Plik: badusb-ui.js (Część 3/3 — 30 bloków, 12 Smart Blocks, ustawienia
-   każdego kafelka, bezpieczne 40 ms, ukryty znak wodny Base64 przy eksporcie
-   TXT/Schowek/USB, oznaczenie by Mecepy Studio, widok mobilny i Web Serial)
-   Wymaga (w kolejności):
-     1. badusb-grafika.js (window.BadUSBGrafika)
-     2. badusb-dane.js    (window.BadUSBDane v2.2)
-     3. badusb-silnik.js  (window.BadUSBSilnik v2.2)
-     4. badusb-serial.js  (window.BadUSBSerial — opcjonalnie, zalecane)
+   MECEPY BadUSB / BadKB Studio v3.0 — Główny Kontroler Interfejsu (UI)
+   Plik: badusb-ui.js (Etap 11/12 v3.0 — Integracja wszystkich modułów:
+   Virtual Flipper OS, Rich Tooltips, zmienne {{NAZWA}}, tryb kompaktowy,
+   inspektor klawiatury, rozszerzony symulator, Web Serial Quick Flash +
+   bateria/microSD, QR & Share URL #p=..., Weryfikator CRC, Multi-OS, Audio)
+   Wymaga: badusb-grafika.js, badusb-dane.js, badusb-silnik.js,
+           badusb-narzedzia.js, badusb-flipper-os.js, badusb-serial.js,
+           badusb-audio.js
    Autor: Mecepy / by Mecepy Studio (https://mecepy.github.io/)
    ========================================================================== */
 (function () {
@@ -18,130 +17,199 @@
   const MAX_HISTORY = 60;
 
   function boot() {
-    const G = window.BadUSBGrafika;
-    const D = window.BadUSBDane;
-    const S = window.BadUSBSilnik;
+    const G   = window.BadUSBGrafika;
+    const D   = window.BadUSBDane;
+    const S   = window.BadUSBSilnik;
+    const N   = window.BadUSBNarzedzia || null;
+    const FOS = window.BadUSBFlipperOS || null;
     const USB = window.BadUSBSerial || null;
+    const AUD = window.BadUSBAudio || null;
 
     if (!G || !D || !S) {
-      console.error('[MECEPY BadUSB] Brak wymaganych modułów (grafika/dane/silnik).');
+      console.error('[MECEPY BadUSB] Brak wymaganych modułów bazowych (grafika/dane/silnik).');
       return;
     }
 
-    // Hydratacja statycznych ikon SVG w index.html
     G.hydrateStaticIcons(document);
+    if (N && typeof N.initTooltips === 'function') N.initTooltips();
+
+    const sfx = (kind) => {
+      if (AUD && typeof AUD.playUi === 'function') AUD.playUi(kind);
+    };
+    const grantXp = (pts) => {
+      if (FOS && typeof FOS.addXp === 'function') FOS.addXp(pts);
+    };
 
     // =======================================================================
     // 1. REFERENCJE DO ELEMENTÓW DOM
     // =======================================================================
     const $ = (id) => document.getElementById(id);
 
-    const elHudFwStatus     = $('hudFwStatus');
-    const elBtnHudUsb       = $('btnHudUsb');
-    const elHudUsbLabel     = $('hudUsbLabel');
-    const elBtnThemeSync    = $('btnThemeSync');
-    const elThemeSyncLabel  = $('themeSyncLabel');
-    const elBtnHudSettings  = $('btnHudSettings');
-    const elHudPopover      = $('hudSettingsPopover');
-    const elBtnPopThemeAuto = $('btnPopThemeAuto');
-    const elBtnPopThemeRand = $('btnPopThemeRandom');
-    const elSidebarTheme    = $('sidebarThemeName');
-    const elPopThemeSearch  = $('popThemeSearch');
-    const elPopThemeList    = $('popThemeList');
-    const elBtnPopExport    = $('btnPopExportJson');
-    const elBtnPopImport    = $('btnPopImportFile');
-    const elBtnPopReplay    = $('btnPopReplayIntro');
-    const elBtnPopReset     = $('btnPopResetDefault');
+    const elHudFwStatus       = $('hudFwStatus');
+    const elBtnHudQuickFlash  = $('btnHudQuickFlash');
+    const elBtnHudUsb         = $('btnHudUsb');
+    const elHudUsbLabel       = $('hudUsbLabel');
+    const elBtnHudAudio       = $('btnHudAudio');
+    const elHudAudioIco       = $('hudAudioIco');
+    const elBtnThemeSync      = $('btnThemeSync');
+    const elThemeSyncLabel    = $('themeSyncLabel');
+    const elBtnHudSettings    = $('btnHudSettings');
+    const elHudPopover        = $('hudSettingsPopover');
+    const elBtnPopThemeAuto   = $('btnPopThemeAuto');
+    const elBtnPopThemeRand   = $('btnPopThemeRandom');
+    const elSidebarTheme      = $('sidebarThemeName');
+    const elPopThemeSearch    = $('popThemeSearch');
+    const elPopThemeList      = $('popThemeList');
+    const elChkPopAudio       = $('chkPopAudioEnabled');
+    const elChkPopUiSfx       = $('chkPopUiSfx');
+    const elBtnPopOpenQr      = $('btnPopOpenQr');
+    const elBtnPopOpenCrc     = $('btnPopOpenCrc');
+    const elBtnPopExport      = $('btnPopExportJson');
+    const elBtnPopImport      = $('btnPopImportFile');
+    const elBtnPopReplay      = $('btnPopReplayIntro');
+    const elBtnPopReset       = $('btnPopResetDefault');
 
-    const elWorkspace       = $('buWorkspace');
-    const elMobileNav       = $('buMobileNav');
-    const elMobStepBadge    = $('mobStepBadge');
-    const elMobErrBadge     = $('mobErrBadge');
+    const elWorkspace         = $('buWorkspace');
+    const elMobileNav         = $('buMobileNav');
+    const elMobStepBadge      = $('mobStepBadge');
+    const elMobErrBadge       = $('mobErrBadge');
 
-    const elBtnModeBt       = $('btnModeBt');
-    const elHeaderFields    = $('headerFields');
-    const elInpInitDelay    = $('inpInitDelay');
-    const elInpGlobalDelay  = $('inpGlobalDelay');
-    const elHeaderHint      = $('headerHint');
-    const elPaletteCatTabs  = $('paletteCatTabs');
-    const elPalette         = $('commandPalette');
-    const elMacroOsLabel    = $('macroOsLabel');
-    const elMacroSearch     = $('macroSearch');
-    const elMacroList       = $('macroList');
+    const elBtnModeBt         = $('btnModeBt');
+    const elHeaderFields      = $('headerFields');
+    const elInpInitDelay      = $('inpInitDelay');
+    const elInpGlobalDelay    = $('inpGlobalDelay');
+    const elHeaderHint        = $('headerHint');
+    const elPaletteCatTabs    = $('paletteCatTabs');
+    const elPalette           = $('commandPalette');
+    const elMacroOsLabel      = $('macroOsLabel');
+    const elMacroSearch       = $('macroSearch');
+    const elMacroList         = $('macroList');
 
-    const elStepCount       = $('stepCountLabel');
-    const elBtnUndo         = $('btnUndo');
-    const elBtnRedo         = $('btnRedo');
-    const elBtnOpenProjects = $('btnOpenProjects');
-    const elSavedSlotsCount = $('savedSlotsCount');
-    const elBtnImportTxt    = $('btnImportTxt');
-    const elBtnClearSteps   = $('btnClearSteps');
-    const elStepsList       = $('stepsList');
+    // Zmienne projektu {{NAZWA}}
+    const elBtnToggleVars     = $('btnToggleVars');
+    const elVarsCountLabel    = $('varsCountLabel');
+    const elBtnAddVar         = $('btnAddVar');
+    const elVarsBody          = $('varsBody');
+    const elVarsList          = $('varsList');
 
-    const elBtnSimPlay      = $('btnSimPlay');
-    const elBtnSimStop      = $('btnSimStop');
-    const elFlipperMount    = $('flipperVisualMount');
-    const elConnMount       = $('connectionVisualMount');
-    const elSimBox          = $('simScreenBox');
-    const elSimStatusText   = $('simStatusText');
-    const elSimPct          = $('simProgressPct');
-    const elSimOutput       = $('simOutput');
+    // Edytor kroków
+    const elStepCount         = $('stepCountLabel');
+    const elBtnUndo           = $('btnUndo');
+    const elBtnRedo           = $('btnRedo');
+    const elBtnToggleCompact  = $('btnToggleCompact');
+    const elBtnOpenProjects   = $('btnOpenProjects');
+    const elSavedSlotsCount   = $('savedSlotsCount');
+    const elBtnImportTxt      = $('btnImportTxt');
+    const elBtnClearSteps     = $('btnClearSteps');
+    const elStepsList         = $('stepsList');
 
-    const elStatsBar        = $('statsBar');
-    const elAuditList       = $('auditList');
-    const elLineNums        = $('lineNums');
-    const elCodeOut         = $('codeOut');
-    const elInpFilename     = $('inpFilename');
-    const elBtnCopy         = $('btnCopy');
-    const elBtnDownload     = $('btnDownload');
-    const elBtnSaveSlot     = $('btnSaveSlot');
-    const elBtnWebSerial    = $('btnWebSerial');
+    // Virtual Flipper OS + Rozszerzony Symulator
+    const elBtnFlipperHome    = $('btnFlipperHome');
+    const elBtnSimPlay        = $('btnSimPlay');
+    const elBtnSimStop        = $('btnSimStop');
+    const elFlipperMount      = $('flipperVisualMount');
+    const elConnMount         = $('connectionVisualMount');
+    const elSimBox            = $('simScreenBox');
+    const elSimStatusText     = $('simStatusText');
+    const elSimPct            = $('simProgressPct');
+    const elBtnSimPause       = $('btnSimPause');
+    const elBtnSimStep        = $('btnSimStep');
+    const elBtnSimWaitOk      = $('btnSimWaitOk');
+    const elSelSimSpeed       = $('selSimSpeed');
+    const elSimLiveKeys       = $('simLiveKeys');
+    const elSimMouseDot       = $('simMouseDot');
+    const elSimMouseCoords    = $('simMouseCoords');
+    const elSimOutput         = $('simOutput');
 
-    // Modal projektów
-    const elProjectsModal   = $('projectsModal');
-    const elBtnCloseProj    = $('btnCloseProjectsModal');
-    const elInpNewSlotName  = $('inpNewSlotName');
-    const elBtnConfirmSlot  = $('btnConfirmSaveSlot');
-    const elSavedSlotsList  = $('savedSlotsList');
+    // Kod, inspektor klawiatury, audytor i eksport
+    const elStatsBar          = $('statsBar');
+    const elSelKbdInspect     = $('selKbdInspect');
+    const elKbdInspectResult  = $('kbdInspectResult');
+    const elAuditList         = $('auditList');
+    const elLineNums          = $('lineNums');
+    const elCodeOut           = $('codeOut');
+    const elInpFilename       = $('inpFilename');
+    const elBtnCopy           = $('btnCopy');
+    const elBtnDownload       = $('btnDownload');
+    const elBtnWebSerial      = $('btnWebSerial');
+    const elBtnOpenQrShare    = $('btnOpenQrShare');
+    const elBtnSaveSlot       = $('btnSaveSlot');
+    const elBtnExportMultiOs  = $('btnExportMultiOs');
+    const elBtnOpenCrcModal   = $('btnOpenCrcModal');
 
-    // Modal USB (Web Serial API)
-    const elUsbModal        = $('usbModal');
-    const elBtnCloseUsb     = $('btnCloseUsbModal');
-    const elUsbSupportWarn  = $('usbSupportWarn');
-    const elUsbStatusDot    = $('usbStatusDot');
-    const elUsbConnBadge    = $('usbConnBadge');
-    const elUsbDeviceInfo   = $('usbDeviceInfo');
-    const elBtnUsbConnect   = $('btnUsbConnect');
-    const elBtnUsbDisconn   = $('btnUsbDisconnect');
-    const elBtnUsbUpload    = $('btnUsbUpload');
-    const elBtnUsbUploadLbl = $('btnUsbUploadLabel');
-    const elBtnUsbListFiles = $('btnUsbListFiles');
-    const elUsbSdFilesList  = $('usbSdFilesList');
-    const elUsbLogOutput    = $('usbLogOutput');
+    // Modal 1: Zapisane projekty
+    const elProjectsModal     = $('projectsModal');
+    const elBtnCloseProj      = $('btnCloseProjectsModal');
+    const elInpNewSlotName    = $('inpNewSlotName');
+    const elBtnConfirmSlot    = $('btnConfirmSaveSlot');
+    const elSavedSlotsList    = $('savedSlotsList');
 
-    const elFileImport      = $('fileImportInput');
-    const elToastHost       = $('toastHost');
+    // Modal 2: USB Web Serial + Telemetria baterii i microSD
+    const elUsbModal          = $('usbModal');
+    const elBtnCloseUsb       = $('btnCloseUsbModal');
+    const elUsbSupportWarn    = $('usbSupportWarn');
+    const elUsbStatusDot      = $('usbStatusDot');
+    const elUsbConnBadge      = $('usbConnBadge');
+    const elUsbDeviceInfo     = $('usbDeviceInfo');
+    const elBtnUsbConnect     = $('btnUsbConnect');
+    const elBtnUsbDisconn     = $('btnUsbDisconnect');
+    const elUsbHwTelemetry    = $('usbHwTelemetry');
+    const elUsbBatPct         = $('usbBatPct');
+    const elUsbBatBar         = $('usbBatBar');
+    const elUsbBatSub         = $('usbBatSub');
+    const elUsbSdFree         = $('usbSdFree');
+    const elUsbSdBar          = $('usbSdBar');
+    const elUsbSdSub          = $('usbSdSub');
+    const elBtnUsbUpload      = $('btnUsbUpload');
+    const elBtnUsbUploadLbl   = $('btnUsbUploadLabel');
+    const elBtnUsbListFiles   = $('btnUsbListFiles');
+    const elUsbSdFilesList    = $('usbSdFilesList');
+    const elUsbLogOutput      = $('usbLogOutput');
 
-    // Widoczne oznaczenie „by Mecepy Studio” w banerze głównym
-    const elBannerKicker = document.querySelector('.bu-theme-kicker');
-    if (elBannerKicker) {
-      elBannerKicker.textContent = 'MECEPY · FLIPPER ZERO STUDIO v2.2 · by Mecepy Studio';
-    }
+    // Modal 3: QR & Share URL
+    const elQrModal           = $('qrModal');
+    const elBtnCloseQr        = $('btnCloseQrModal');
+    const elQrCanvas          = $('qrCanvas');
+    const elQrMetaInfo        = $('qrMetaInfo');
+    const elInpShareUrl       = $('inpShareUrl');
+    const elBtnCopyShareUrl   = $('btnCopyShareUrl');
+    const elBtnDownloadQrPng  = $('btnDownloadQrPng');
+    const elBtnShareNative    = $('btnShareNative');
+
+    // Modal 4: Weryfikator CRC
+    const elCrcModal          = $('crcModal');
+    const elBtnCloseCrc       = $('btnCloseCrcModal');
+    const elBtnCrcPickFile    = $('btnCrcPickFile');
+    const elBtnCrcUseCurrent  = $('btnCrcUseCurrent');
+    const elBtnCrcCheck       = $('btnCrcCheck');
+    const elTxtCrcInput       = $('txtCrcInput');
+    const elCrcResultBox      = $('crcResultBox');
+
+    const elFileImport        = $('fileImportInput');
+    const elFileCrcInput      = $('fileCrcInput');
+    const elToastHost         = $('toastHost');
 
     // =======================================================================
-    // 2. STAN APLIKACJI, HISTORIA UNDO/REDO, USTAWIENIA KAFELKÓW I SYMULACJA
+    // 2. STAN APLIKACJI, HISTORIA UNDO/REDO, TRYB KOMPAKTOWY I SYMULATOR
     // =======================================================================
     let nextStepId = 1;
-    let activePalCat = 'smart';   // 'smart' | 'basic' | 'hid' | 'flow'
-    let activeLibTab = 'macros';  // 'macros' | 'templates'
-    let activeMobPane = 'editor'; // 'tools' | 'editor' | 'preview'
+    let activePalCat = 'smart';
+    let activeLibTab = 'macros';
+    let activeMobPane = 'editor';
+    let activeQrMode = 'project';
+    let kbdInspectLayout = 'en-US';
+    let varsPanelOpen = false;
+    let compactMode = false;
     let lastCompiled = null;
 
     const openSettingsIds = new Set();
+    const expandedCompactIds = new Set();
 
     let simController = null;
     let simState = {
       running: false,
+      paused: false,
+      waitingOk: false,
       activeStepId: null,
       stepIndex: 0,
       line: '',
@@ -191,6 +259,7 @@
           initDelay: '1000',
           defaultDelay: ''
         }, firstTpl ? firstTpl.header : {}),
+        variables: firstTpl && Array.isArray(firstTpl.variables) ? S.normalizeVariables(firstTpl.variables) : [],
         steps: assignStepIds(
           firstTpl
             ? firstTpl.steps.map((s) => D.createStepData(s.type, s))
@@ -209,6 +278,7 @@
         const def = buildDefaultState();
         const merged = Object.assign(def, raw);
         merged.header = Object.assign(def.header, raw.header || {});
+        merged.variables = S.normalizeVariables(raw.variables);
         merged.steps = assignStepIds(raw.steps);
         if (!D.FIRMWARES[merged.firmware]) merged.firmware = 'momentum';
         if (!D.OS_MACROS[merged.os]) merged.os = 'windows';
@@ -234,6 +304,7 @@
         plMode: src.plMode,
         filename: src.filename,
         header: src.header,
+        variables: src.variables,
         steps: src.steps
       });
     }
@@ -265,17 +336,23 @@
       updateUndoRedoBtns();
     }
 
+    function applyImportedStateObject(parsed) {
+      if (!parsed || !Array.isArray(parsed.steps)) return;
+      state.firmware = D.FIRMWARES[parsed.firmware] ? parsed.firmware : 'momentum';
+      state.os = D.OS_MACROS[parsed.os] ? parsed.os : 'windows';
+      state.plMode = ['ascii', 'altstring', 'raw'].includes(parsed.plMode) ? parsed.plMode : 'ascii';
+      state.filename = parsed.filename || 'payload';
+      state.header = Object.assign(buildDefaultState().header, parsed.header || {});
+      state.variables = S.normalizeVariables(parsed.variables);
+      state.steps = assignStepIds(parsed.steps);
+      if (state.variables.length > 0) setVarsPanelOpen(true);
+      persistState();
+      renderAll();
+    }
+
     function restoreFromSnapshot(snapStr) {
       try {
-        const parsed = JSON.parse(snapStr);
-        state.firmware = D.FIRMWARES[parsed.firmware] ? parsed.firmware : 'momentum';
-        state.os = D.OS_MACROS[parsed.os] ? parsed.os : 'windows';
-        state.plMode = ['ascii', 'altstring', 'raw'].includes(parsed.plMode) ? parsed.plMode : 'ascii';
-        state.filename = parsed.filename || 'payload';
-        state.header = Object.assign(buildDefaultState().header, parsed.header || {});
-        state.steps = assignStepIds(parsed.steps || []);
-        persistState();
-        renderAll();
+        applyImportedStateObject(JSON.parse(snapStr));
       } catch (_e) {}
     }
 
@@ -285,6 +362,7 @@
       redoStack.push(cloneStateSnapshot(state));
       restoreFromSnapshot(undoStack.pop());
       updateUndoRedoBtns();
+      sfx('move');
       showToast('Cofnięto ostatnią zmianę.');
     }
 
@@ -294,6 +372,7 @@
       undoStack.push(cloneStateSnapshot(state));
       restoreFromSnapshot(redoStack.pop());
       updateUndoRedoBtns();
+      sfx('move');
       showToast('Ponowiono zmianę.');
     }
 
@@ -303,7 +382,7 @@
     }
 
     // =======================================================================
-    // 3. POWIADOMIENIA TOAST I NAWIGACJA MOBILNA
+    // 3. POWIADOMIENIA TOAST, AUDIO HUD I NAWIGACJA MOBILNA
     // =======================================================================
     function showToast(msg) {
       if (!elToastHost) return;
@@ -319,7 +398,74 @@
         el.style.transform = 'translateY(6px)';
         el.style.transition = 'opacity 0.2s ease, transform 0.2s ease';
         setTimeout(() => el.remove(), 220);
-      }, 2500);
+      }, 2600);
+    }
+
+    async function copyToClipboard(text) {
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch (_e) {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        const ok = document.execCommand('copy');
+        ta.remove();
+        return ok;
+      }
+    }
+
+    function syncAudioControlsUi() {
+      const muted = AUD ? AUD.isMuted() : true;
+      const uiOn = AUD ? AUD.isUiSfxEnabled() : false;
+
+      if (elBtnHudAudio) {
+        elBtnHudAudio.classList.toggle('is-active', !muted);
+        elBtnHudAudio.setAttribute('aria-pressed', String(!muted));
+      }
+      if (elHudAudioIco) {
+        elHudAudioIco.innerHTML = G.iconSvg(muted ? 'volumeOff' : 'volumeOn', 16);
+      }
+      if (elChkPopAudio) elChkPopAudio.checked = !muted;
+      if (elChkPopUiSfx) {
+        elChkPopUiSfx.checked = uiOn;
+        elChkPopUiSfx.disabled = muted;
+      }
+    }
+
+    function initAudioControls() {
+      syncAudioControlsUi();
+      if (!AUD) return;
+
+      AUD.onChange(syncAudioControlsUi);
+
+      if (elBtnHudAudio) {
+        elBtnHudAudio.addEventListener('click', () => {
+          const nextMuted = AUD.toggleMute();
+          syncAudioControlsUi();
+          if (!nextMuted) AUD.playUi('toggle');
+          showToast(nextMuted ? 'Wyciszono dźwięk studio.' : 'Włączono dźwięk studio.');
+        });
+      }
+
+      if (elChkPopAudio) {
+        elChkPopAudio.addEventListener('change', () => {
+          AUD.setMuted(!elChkPopAudio.checked);
+          syncAudioControlsUi();
+          if (elChkPopAudio.checked) AUD.playUi('toggle');
+        });
+      }
+
+      if (elChkPopUiSfx) {
+        elChkPopUiSfx.addEventListener('change', () => {
+          AUD.setUiSfxEnabled(elChkPopUiSfx.checked);
+          syncAudioControlsUi();
+          if (elChkPopUiSfx.checked) AUD.playUi('click');
+        });
+      }
     }
 
     function setMobilePane(pane) {
@@ -339,12 +485,113 @@
     if (elMobileNav) {
       elMobileNav.addEventListener('click', (e) => {
         const btn = e.target.closest('[data-mob-target]');
-        if (btn) setMobilePane(btn.dataset.mobTarget);
+        if (btn) {
+          sfx('click');
+          setMobilePane(btn.dataset.mobTarget);
+        }
       });
     }
 
     // =======================================================================
-    // 4. RENDEROWANIE GÓRNEGO PASKA, NAGŁÓWKA HID, PALETY I BIBLIOTEKI
+    // 4. PANEL ZMIENNYCH GLOBALNYCH {{NAZWA}}
+    // =======================================================================
+    function setVarsPanelOpen(open) {
+      varsPanelOpen = Boolean(open);
+      if (elVarsBody) elVarsBody.style.display = varsPanelOpen ? '' : 'none';
+      if (elBtnToggleVars) elBtnToggleVars.setAttribute('aria-expanded', String(varsPanelOpen));
+    }
+
+    function renderVariablesPanel() {
+      const vars = Array.isArray(state.variables) ? state.variables : [];
+      if (elVarsCountLabel) elVarsCountLabel.textContent = String(vars.length);
+      if (!elVarsList) return;
+
+      if (vars.length === 0) {
+        elVarsList.innerHTML = '<div class="bu-hint" style="text-align:center;padding:6px;">Brak zmiennych. Kliknij <strong>+ Zmienna</strong>, aby dodać np. <code>URL</code> lub <code>PLIK</code>.</div>';
+        return;
+      }
+
+      elVarsList.innerHTML = vars.map((v, idx) => `
+        <div class="bu-var-row" data-var-idx="${idx}">
+          <input type="text" class="bu-input mono" data-var-field="name" value="${S.escHtml(v.name)}" placeholder="NAZWA" maxlength="32" aria-label="Nazwa zmiennej" />
+          <input type="text" class="bu-input mono" data-var-field="value" value="${S.escHtml(v.value)}" placeholder="Wartość podstawiana..." aria-label="Wartość zmiennej" />
+          <div class="bu-btn-row" style="flex-wrap:nowrap;">
+            <button type="button" class="bu-icon-btn" data-var-act="copy" title="Kopiuj znacznik {{${S.escHtml(v.name || 'VAR')}}}" style="width:28px;height:28px;">${G.iconSvg('copy', 13)}</button>
+            <button type="button" class="bu-icon-btn bu-btn-danger" data-var-act="del" title="Usuń zmienną" style="width:28px;height:28px;">${G.iconSvg('trash', 13)}</button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    if (elBtnToggleVars) {
+      elBtnToggleVars.addEventListener('click', () => {
+        sfx('click');
+        setVarsPanelOpen(!varsPanelOpen);
+      });
+    }
+
+    if (elBtnAddVar) {
+      elBtnAddVar.addEventListener('click', () => {
+        pushHistory(true);
+        if (!Array.isArray(state.variables)) state.variables = [];
+        const baseNames = ['URL', 'PLIK', 'FOLDER', 'TEKST', 'HOST'];
+        const used = new Set(state.variables.map((v) => String(v.name || '').toUpperCase()));
+        let pick = baseNames.find((n) => !used.has(n)) || `VAR_${state.variables.length + 1}`;
+        state.variables.push({ name: pick, value: '' });
+        setVarsPanelOpen(true);
+        persistState();
+        renderVariablesPanel();
+        renderOutputs(false);
+        sfx('add');
+      });
+    }
+
+    if (elVarsList) {
+      elVarsList.addEventListener('input', (e) => {
+        const row = e.target.closest('[data-var-idx]');
+        const field = e.target.dataset.varField;
+        if (!row || !field) return;
+        const idx = Number(row.dataset.varIdx);
+        if (!state.variables[idx]) return;
+
+        pushHistory(false);
+        if (field === 'name') {
+          const clean = e.target.value.replace(/[^A-Za-z0-9_.-]/g, '').toUpperCase().slice(0, 32);
+          state.variables[idx].name = clean;
+          if (e.target.value !== clean) e.target.value = clean;
+        } else {
+          state.variables[idx].value = e.target.value;
+        }
+        persistState();
+        renderOutputs(false);
+      });
+
+      elVarsList.addEventListener('click', async (e) => {
+        const row = e.target.closest('[data-var-idx]');
+        const btn = e.target.closest('[data-var-act]');
+        if (!row || !btn) return;
+        const idx = Number(row.dataset.varIdx);
+        const item = state.variables[idx];
+        if (!item) return;
+
+        if (btn.dataset.varAct === 'del') {
+          pushHistory(true);
+          state.variables.splice(idx, 1);
+          persistState();
+          renderVariablesPanel();
+          renderOutputs(false);
+          sfx('delete');
+        } else if (btn.dataset.varAct === 'copy') {
+          const token = `{{${item.name || 'VAR'}}}`;
+          await copyToClipboard(token);
+          sfx('click');
+          showToast(`Skopiowano ${token} — wklej w dowolne pole kroku.`);
+        }
+      });
+    }
+
+    // =======================================================================
+    // 5. RENDEROWANIE GÓRNEGO PASKA, NAGŁÓWKA HID, PALETY I BIBLIOTEKI
     // =======================================================================
     function renderTopControls() {
       document.querySelectorAll('[data-fw]').forEach((btn) => {
@@ -459,6 +706,7 @@
             persistState();
             renderHeaderPanel();
             renderOutputs(false);
+            sfx('click');
           }
         });
       }
@@ -482,6 +730,7 @@
           persistState();
           renderHeaderPanel();
           renderOutputs(false);
+          sfx('click');
         });
       }
 
@@ -506,6 +755,7 @@
             persistState();
             renderHeaderPanel();
             renderOutputs(false);
+            sfx('click');
           }
         });
       }
@@ -539,6 +789,7 @@
           persistState();
           renderHeaderPanel();
           renderOutputs(false);
+          sfx('click');
         });
       }
 
@@ -578,7 +829,7 @@
           ? '<span class="bu-tag-smart">SMART</span>'
           : (cmd.badkb ? '<span class="bu-tag-badkb">HID</span>' : '');
         return `
-          <button type="button" class="bu-cmd-btn ${cmd.smart ? 'is-smart-btn' : ''}" data-add-cmd="${S.escHtml(cmd.type)}" ${supported ? '' : 'disabled'} title="Dodaj: ${S.escHtml(cmd.label)}">
+          <button type="button" class="bu-cmd-btn ${cmd.smart ? 'is-smart-btn' : ''}" data-add-cmd="${S.escHtml(cmd.type)}" data-help-key="${S.escHtml(cmd.type)}" ${supported ? '' : 'disabled'}>
             <span class="bu-cmd-top">
               <span class="bu-cmd-left">
                 ${G.iconSvg(cmd.icon, 14)}
@@ -642,18 +893,58 @@
     }
 
     // =======================================================================
-    // 5. FORMULARZE WSZYSTKICH 30 TYPÓW BLOKÓW + PANEL USTAWIEŃ KAFELKA
+    // 6. FORMULARZE WSZYSTKICH 30 BLOKÓW + PODSUMOWANIE KOMPAKTOWE + OPCJE
     // =======================================================================
+    function buildStepCompactSummary(step) {
+      const cut = (s, n = 48) => {
+        const t = String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
+        return t.length > n ? `${t.slice(0, n - 1)}…` : (t || '(puste)');
+      };
+
+      switch (step.type) {
+        case 'SMART_RUN_APP':     return `${cut(step.app, 28)}${step.args ? ' ' + cut(step.args, 20) : ''}${step.asAdmin ? ' [ADMIN]' : ''} · +${step.waitMs || 800}ms`;
+        case 'SMART_OPEN_FOLDER': return cut(step.path, 52);
+        case 'SMART_OPEN_URL':    return `${cut(step.url, 42)}${step.incognito ? ' [INCOGNITO]' : ''}`;
+        case 'SMART_SHELL_CMD':   return `[${step.shell || 'ps'}] ${cut(step.command, 44)}`;
+        case 'SMART_CREATE_FILE': return `${cut(step.path, 36)} (${String(step.content || '').length} zn.)`;
+        case 'SMART_CLIPBOARD':   return `"${cut(step.text, 40)}"${step.pasteNow !== false ? ' -> Wklej' : ''}`;
+        case 'SMART_POPUP':       return `${cut(step.title, 20)}: "${cut(step.message, 30)}"`;
+        case 'SMART_DOWNLOAD':    return `${cut(step.url, 28)} -> ${cut(step.dest, 24)}`;
+        case 'SMART_SYSTEM':      return `Akcja systemu: ${step.action || 'lock'}`;
+        case 'SMART_WINDOW':      return `Okno: ${step.action || 'minimize'}`;
+        case 'SMART_AUTO_LOGIN':  return `${cut(step.field1, 20)} -> TAB×${step.tabCount || 1} -> ••••`;
+        case 'SMART_NET_DIAG':    return `Diagnostyka: ${step.mode || 'network'}${step.saveToFile ? ' -> raport_pc.txt' : ''}`;
+        case 'DELAY':             return `${Number(step.ms) || 0} ms`;
+        case 'DEFAULT_DELAY':     return `DEFAULT_DELAY ${Number(step.ms) || 0} ms`;
+        case 'DEFAULT_STRING_DELAY': return `Tempo: ${Number(step.ms) || 40} ms / znak`;
+        case 'STRING':            return `"${cut(step.text, 48)}"`;
+        case 'STRINGLN':          return `"${cut(step.text, 44)}" ↵`;
+        case 'STRING_DELAY':      return `${Number(step.delay) || 40} ms · "${cut(step.text, 36)}"${step.pressEnter ? ' ↵' : ''}`;
+        case 'HOTKEY':            return S.formatHotkeyLine(step.mods, step.key);
+        case 'ENTER':             return 'Pojedynczy ENTER ↵';
+        case 'MEDIA':             return `MEDIA ${step.mediaKey || 'PLAY_PAUSE'}`;
+        case 'MOUSEMOVE':         return `X: ${Number(step.x) || 0}, Y: ${Number(step.y) || 0}`;
+        case 'MOUSEACTION':       return step.action === 'MOUSESCROLL' ? `MOUSESCROLL ${Number(step.scroll) || -3}` : (step.action || 'LEFTCLICK');
+        case 'HOLD_RELEASE':      return `${step.mode || 'HOLD'} ${step.key || 'SHIFT'}`;
+        case 'REPEAT':            return `Powtórz poprzednią linię ×${Number(step.count) || 1}`;
+        case 'WAIT_FOR_BUTTON_PRESS': return 'Czekaj na przycisk OK na Flipperze';
+        case 'ALTCHAR':           return `ALTCHAR ${step.code || '0169'}`;
+        case 'GLOBE':             return `GLOBE ${step.key || 'SPACE'}`;
+        case 'SYSRQ':             return `SYSRQ ${step.key || 's'}`;
+        case 'REM':               return `// ${cut(step.text, 48)}`;
+        default:                  return step.type;
+      }
+    }
+
     function buildStepBodyHtml(step) {
       switch (step.type) {
-        // --- 12 SMART BLOCKS ---
         case 'SMART_RUN_APP': {
           const presets = D.SMART_APP_PRESETS[state.os] || D.SMART_APP_PRESETS.windows;
           const opts = presets.map((p) => `<option value="${S.escHtml(p.value)}" ${step.app === p.value ? 'selected' : ''}>${S.escHtml(p.label)}</option>`).join('');
           return `
             <div class="bu-field-row">
               <label class="bu-field">
-                Program / ścieżka (np. notepad, C:\\app.exe)
+                Program / ścieżka (obsługuje {{ZMIENNE}})
                 <input type="text" class="bu-input mono" data-prop="app" value="${S.escHtml(step.app)}" placeholder="notepad" />
               </label>
               <label class="bu-field" style="flex:0 0 185px;">
@@ -708,7 +999,7 @@
         case 'SMART_OPEN_URL':
           return `
             <label class="bu-field">
-              Adres strony WWW (URL)
+              Adres strony WWW (URL lub {{URL}})
               <input type="text" class="bu-input mono" data-prop="url" value="${S.escHtml(step.url)}" placeholder="https://mecepy.github.io/" />
             </label>
             <div class="bu-field-row">
@@ -782,7 +1073,7 @@
               <input type="text" class="bu-input mono" data-prop="path" value="${S.escHtml(step.path)}" />
             </label>
             <label class="bu-field">
-              Zawartość pliku (obsługuje wiele linii)
+              Zawartość pliku (obsługuje wiele linii i {{ZMIENNE}})
               <textarea class="bu-textarea mono" data-prop="content">${S.escHtml(step.content)}</textarea>
             </label>
             <div class="bu-field-row" style="align-items:center;">
@@ -921,7 +1212,6 @@
           `;
         }
 
-        // --- 18 BLOKÓW PODSTAWOWYCH (BEZPIECZNE 40 ms) ---
         case 'DELAY':
           return `
             <div class="bu-field-row">
@@ -958,7 +1248,7 @@
         case 'STRINGLN':
           return `
             <label class="bu-field">
-              ${step.type === 'STRINGLN' ? 'Tekst do wpisania + automatyczny ENTER (obsługuje wiele linii)' : 'Tekst do wpisania (bez ENTER na końcu)'}
+              ${step.type === 'STRINGLN' ? 'Tekst do wpisania + automatyczny ENTER (obsługuje wiele linii i {{ZMIENNE}})' : 'Tekst do wpisania (bez ENTER na końcu)'}
               <textarea class="bu-textarea mono" data-prop="text" placeholder="Wpisz komendę lub tekst...">${S.escHtml(step.text)}</textarea>
             </label>
           `;
@@ -1097,7 +1387,7 @@
           `;
 
         case 'WAIT_FOR_BUTTON_PRESS':
-          return `<div class="bu-hint">Wstrzymuje skrypt aż do ręcznego naciśnięcia środkowego przycisku <strong>OK</strong> na obudowie Flipper Zero.</div>`;
+          return `<div class="bu-hint">Wstrzymuje skrypt aż do ręcznego naciśnięcia środkowego przycisku <strong>OK</strong> na obudowie Flipper Zero (działa również w naszym <strong>Virtual Flipper OS</strong>).</div>`;
 
         case 'ALTCHAR': {
           const preOpts = D.ALTCHAR_PRESETS.map((p) => `<option value="${p.code}" ${step.code === p.code ? 'selected' : ''}>${S.escHtml(p.label)}</option>`).join('');
@@ -1213,6 +1503,13 @@
       if (elStepCount) elStepCount.textContent = String(state.steps.length);
       if (elMobStepBadge) elMobStepBadge.textContent = String(state.steps.length);
 
+      if (elBtnToggleCompact) {
+        elBtnToggleCompact.classList.toggle('is-active', compactMode);
+        elBtnToggleCompact.setAttribute('aria-pressed', String(compactMode));
+        const icoSpan = elBtnToggleCompact.querySelector('.bu-title-ico');
+        if (icoSpan) icoSpan.innerHTML = G.iconSvg(compactMode ? 'maximize' : 'minimize', 15);
+      }
+
       if (state.steps.length === 0) {
         elStepsList.innerHTML = `
           <div class="bu-steps-empty">
@@ -1230,8 +1527,10 @@
         const isSimHere = simState.running && simState.activeStepId === step.id;
         const settingsOpen = openSettingsIds.has(step.id);
         const hasOpts = S.hasCustomOpts(step);
+        const isCollapsed = compactMode && !expandedCompactIds.has(step.id);
 
         const classes = ['bu-step-card'];
+        if (isCollapsed) classes.push('is-compact');
         if (def.smart) classes.push('is-smart');
         if (!enabled) classes.push('is-disabled');
         if (warns.length > 0 && enabled) classes.push('has-warn');
@@ -1245,7 +1544,7 @@
                   ${G.iconSvg('drag', 15)}
                 </span>
                 <span class="bu-step-num">#${idx + 1}</span>
-                <span class="bu-step-badge ${def.badge}">${S.escHtml(def.code)}</span>
+                <span class="bu-step-badge ${def.badge}" data-help-key="${S.escHtml(step.type)}">${S.escHtml(def.code)}</span>
                 <span class="bu-step-meta-chips" data-meta-chips="${step.id}">${buildMetaChipsHtml(step)}</span>
                 ${!enabled ? '<span class="bu-hint">(wyłączony)</span>' : ''}
               </div>
@@ -1270,8 +1569,10 @@
                 </button>
               </div>
             </div>
-            ${buildStepBodyHtml(step)}
-            ${settingsOpen ? buildStepSettingsHtml(step) : ''}
+            ${isCollapsed
+              ? `<div class="bu-step-compact-summary">${S.escHtml(buildStepCompactSummary(step))}</div>`
+              : `${buildStepBodyHtml(step)}${settingsOpen ? buildStepSettingsHtml(step) : ''}`
+            }
             ${warns.length > 0 && enabled ? `<div class="bu-step-warn">${warns.map((w) => S.escHtml(w)).join('<br />')}</div>` : ''}
           </article>
         `;
@@ -1292,6 +1593,9 @@
         const chipsHost = card.querySelector(`[data-meta-chips="${id}"]`);
         if (chipsHost) chipsHost.innerHTML = buildMetaChipsHtml(step);
 
+        const sumEl = card.querySelector('.bu-step-compact-summary');
+        if (sumEl) sumEl.textContent = buildStepCompactSummary(step);
+
         const setBtn = card.querySelector('[data-act="settings"]');
         if (setBtn) setBtn.classList.toggle('has-custom-opts', S.hasCustomOpts(step));
 
@@ -1310,8 +1614,15 @@
     }
 
     // =======================================================================
-    // 6. KOMPILACJA, PODGLĄD FLIPPERA, AUDYTOR I KOD DUCKYSCRIPT
+    // 7. KOMPILACJA, INSPEKTOR KLAWIATURY, VIRTUAL FLIPPER OS I PODGLĄD KODU
     // =======================================================================
+    function renderKeyboardInspector(compiled) {
+      if (!elKbdInspectResult || typeof S.inspectKeyboardLayout !== 'function') return;
+      const res = S.inspectKeyboardLayout(compiled, kbdInspectLayout);
+      elKbdInspectResult.className = `bu-kbd-insp-msg ${res.ok ? 'is-ok' : 'is-warn'}`;
+      elKbdInspectResult.textContent = res.message;
+    }
+
     function renderOutputs(rebuildSteps = false) {
       const compiled = S.compileScript(state);
       lastCompiled = compiled;
@@ -1325,7 +1636,6 @@
         elMobErrBadge.textContent = String(errCnt);
       }
 
-      // W podglądzie na ekranie wyświetlany jest czysty kod roboczy (ukryty znak wodny dodawany przy eksporcie)
       if (elCodeOut) elCodeOut.innerHTML = S.highlightDuckyHtml(compiled.text);
       if (elLineNums) {
         const n = Math.max(1, compiled.lineCount);
@@ -1344,6 +1654,8 @@
         `;
       }
 
+      renderKeyboardInspector(compiled);
+
       if (elAuditList) {
         const items = [];
         compiled.errors.forEach((err) => {
@@ -1353,7 +1665,7 @@
           items.push(`<div class="bu-audit-item is-warn">${S.escHtml(w)}</div>`);
         });
         if (items.length === 0 && compiled.lineCount > 0) {
-          items.push('<div class="bu-audit-item is-ok">Audyt OK — skrypt gotowy do pobrania lub wgrania po USB (UTF-8 bez BOM, LF · by Mecepy Studio).</div>');
+          items.push('<div class="bu-audit-item is-ok">Audyt OK — skrypt gotowy do pobrania lub wgrania po USB (UTF-8 bez BOM, LF, ≥40 ms · by Mecepy Studio).</div>');
         }
         elAuditList.innerHTML = items.join('');
       }
@@ -1363,6 +1675,9 @@
       }
 
       const usbConn = Boolean(USB && USB.isConnected());
+      const usbDev = usbConn && USB ? USB.getDeviceInfo() : null;
+      const usbTel = usbConn && USB && typeof USB.getTelemetry === 'function' ? USB.getTelemetry() : null;
+
       const visualInfo = {
         firmware: state.firmware,
         headerMode: state.header.mode,
@@ -1377,7 +1692,10 @@
         errorCount: compiled.errors.length,
         warnCount: compiled.warnings.length,
         usbConnected: usbConn,
+        usbDeviceName: usbDev && usbDev.name ? usbDev.name : '',
+        usbBatteryPct: usbTel && usbTel.battery ? usbTel.battery.charge : null,
         simRunning: simState.running,
+        simWaitingOk: simState.waitingOk,
         simLine: simState.line,
         simPct: simState.pct,
         simStepIndex: simState.stepIndex
@@ -1385,44 +1703,71 @@
 
       G.renderFlipperVisual(elFlipperMount, visualInfo);
       G.renderConnectionDiagram(elConnMount, visualInfo);
-      bindFlipperOkClick();
     }
 
-    function bindFlipperOkClick() {
-      if (!elFlipperMount) return;
-      const okBtn = elFlipperMount.querySelector('.flp-ok-btn');
-      if (okBtn && !okBtn.dataset.boundOk) {
-        okBtn.dataset.boundOk = '1';
-        okBtn.style.cursor = 'pointer';
-        okBtn.addEventListener('click', () => {
-          if (simState.running) stopSimulation();
-          else startSimulation();
-        });
+    // =======================================================================
+    // 8. ZAAWANSOWANY SYMULATOR (PRĘDKOŚĆ, PAUZA, KROK +1, KLAWISZE I MYSZ)
+    // =======================================================================
+    function updateSimToolbarUi() {
+      if (elBtnSimPause) {
+        elBtnSimPause.textContent = simState.paused ? 'Wznów' : 'Pauza';
+        elBtnSimPause.classList.toggle('is-accent', simState.paused);
+      }
+      if (elBtnSimWaitOk) {
+        elBtnSimWaitOk.style.display = simState.waitingOk ? '' : 'none';
       }
     }
 
-    // =======================================================================
-    // 7. SYMULATOR WYKONANIA NA ŻYWO
-    // =======================================================================
+    function updateSimHidVisuals(ev) {
+      if (elSimLiveKeys) {
+        const keys = Array.isArray(ev.keys) ? ev.keys : [];
+        if (keys.length === 0) {
+          elSimLiveKeys.innerHTML = '<span class="bu-hint">Klawisze HID...</span>';
+        } else {
+          elSimLiveKeys.innerHTML = keys.map((k) => `<span class="bu-sim-key-cap">${S.escHtml(k)}</span>`).join('');
+        }
+      }
+
+      if (ev.mouse && elSimMouseDot && elSimMouseCoords) {
+        const pctX = Math.max(10, Math.min(90, 50 + (ev.mouse.x / 100) * 40));
+        const pctY = Math.max(12, Math.min(88, 50 + (ev.mouse.y / 100) * 38));
+        elSimMouseDot.style.left = `${pctX.toFixed(1)}%`;
+        elSimMouseDot.style.top = `${pctY.toFixed(1)}%`;
+        elSimMouseCoords.textContent = `${ev.mouse.x},${ev.mouse.y}`;
+
+        if (ev.mouse.click) {
+          elSimMouseDot.classList.add('is-click');
+          setTimeout(() => elSimMouseDot.classList.remove('is-click'), 220);
+        }
+      }
+    }
+
     function startSimulation() {
       stopSimulation();
       const compiled = S.compileScript(state);
       lastCompiled = compiled;
 
       if (compiled.errors.length > 0) {
+        sfx('error');
         showToast('Popraw błędy walidacji przed uruchomieniem symulacji.');
         return;
       }
       if (compiled.simTimeline.length === 0) {
+        sfx('error');
         showToast('Brak aktywnych kroków do zasymulowania.');
         return;
       }
 
-      simState.running = true;
-      simState.activeStepId = null;
-      simState.stepIndex = 0;
-      simState.line = 'START';
-      simState.pct = 0;
+      const speed = elSelSimSpeed ? Number(elSelSimSpeed.value) || 1 : 1;
+      simState = {
+        running: true,
+        paused: false,
+        waitingOk: false,
+        activeStepId: null,
+        stepIndex: 0,
+        line: 'START',
+        pct: 0
+      };
 
       if (elBtnSimPlay) elBtnSimPlay.style.display = 'none';
       if (elBtnSimStop) elBtnSimStop.style.display = '';
@@ -1430,8 +1775,17 @@
       if (elSimOutput) elSimOutput.textContent = '';
       if (elSimPct) elSimPct.textContent = '0%';
       if (elSimStatusText) elSimStatusText.textContent = 'Uruchamianie skryptu...';
+      if (elSimMouseDot) {
+        elSimMouseDot.style.left = '50%';
+        elSimMouseDot.style.top = '50%';
+      }
+      if (elSimMouseCoords) elSimMouseCoords.textContent = '0,0';
+      updateSimToolbarUi();
+
+      sfx('toggle');
 
       simController = S.createSimulator(compiled, {
+        speed,
         onStep(ev) {
           simState.activeStepId = ev.stepId;
           simState.stepIndex = ev.stepIndex;
@@ -1447,6 +1801,7 @@
             elSimOutput.scrollTop = elSimOutput.scrollHeight;
           }
 
+          updateSimHidVisuals(ev);
           renderOutputs(false);
 
           if (ev.stepId && window.innerWidth > 900) {
@@ -1454,17 +1809,39 @@
             if (card) card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
           }
         },
+        onWaitButton() {
+          simState.waitingOk = true;
+          updateSimToolbarUi();
+          if (elSimStatusText) {
+            elSimStatusText.textContent = 'PAUZA: wciśnij przycisk OK na Virtual Flipper OS (lub „Wciśnij OK”)...';
+          }
+          sfx('click');
+          renderOutputs(false);
+        },
+        onStateChange(st) {
+          simState.paused = Boolean(st.paused);
+          simState.waitingOk = Boolean(st.waitingOk);
+          updateSimToolbarUi();
+          renderOutputs(false);
+        },
         onDone(completed) {
           simController = null;
           simState.running = false;
+          simState.paused = false;
+          simState.waitingOk = false;
           simState.activeStepId = null;
           if (elBtnSimPlay) elBtnSimPlay.style.display = '';
           if (elBtnSimStop) elBtnSimStop.style.display = 'none';
+          updateSimToolbarUi();
           if (elSimStatusText) {
             elSimStatusText.textContent = completed ? 'Symulacja zakończona pomyślnie.' : 'Symulacja zatrzymana.';
           }
           renderOutputs(false);
-          if (completed) showToast('Symulacja skryptu zakończona.');
+          if (completed) {
+            grantXp(15);
+            sfx('success');
+            showToast('Symulacja skryptu zakończona.');
+          }
         }
       });
     }
@@ -1475,22 +1852,180 @@
         simController = null;
       }
       simState.running = false;
+      simState.paused = false;
+      simState.waitingOk = false;
       simState.activeStepId = null;
       if (elBtnSimPlay) elBtnSimPlay.style.display = '';
       if (elBtnSimStop) elBtnSimStop.style.display = 'none';
+      updateSimToolbarUi();
+    }
+
+    if (elBtnSimPause) {
+      elBtnSimPause.addEventListener('click', () => {
+        if (simController) {
+          sfx('click');
+          simController.togglePause();
+        }
+      });
+    }
+
+    if (elBtnSimStep) {
+      elBtnSimStep.addEventListener('click', () => {
+        if (simController) {
+          sfx('click');
+          simController.stepOnce();
+        }
+      });
+    }
+
+    if (elBtnSimWaitOk) {
+      elBtnSimWaitOk.addEventListener('click', () => {
+        if (simController) {
+          sfx('toggle');
+          simController.confirmWaitOk();
+        }
+      });
+    }
+
+    if (elSelSimSpeed) {
+      elSelSimSpeed.addEventListener('change', () => {
+        if (simController) simController.setSpeed(Number(elSelSimSpeed.value) || 1);
+      });
     }
 
     // =======================================================================
-    // 8. MODAL WEB SERIAL API (BEZPOŚREDNIE WGRYWANIE PO USB Z ZNAKIEM WODNYM)
+    // 9. INTEGRACJA VIRTUAL FLIPPER OS Z EDYTOREM, SLOTAMI I USB
+    // =======================================================================
+    function initFlipperOsBridge() {
+      if (elBtnFlipperHome) {
+        elBtnFlipperHome.addEventListener('click', () => {
+          sfx('click');
+          if (FOS && typeof FOS.goHome === 'function') FOS.goHome();
+        });
+      }
+
+      if (!FOS || typeof FOS.setCallbacks !== 'function') return;
+
+      FOS.setCallbacks({
+        onRunSimulation: () => startSimulation(),
+        onStopSimulation: () => stopSimulation(),
+        onConfirmWaitOk: () => {
+          if (simController) simController.confirmWaitOk();
+        },
+        onSwitchFw: (nextFw) => {
+          if (!D.FIRMWARES[nextFw] || state.firmware === nextFw) return;
+          pushHistory(true);
+          stopSimulation();
+          state.firmware = nextFw;
+          const fw = D.FIRMWARES[nextFw];
+          if (fw && state.header.mode === 'bt') state.header.btCmd = fw.btDefaultCmd || 'BT_ID';
+          persistState();
+          renderAll();
+        },
+        onToggleHeaderBt: () => {
+          pushHistory(true);
+          state.header.mode = state.header.mode === 'bt' ? 'usb' : 'bt';
+          persistState();
+          renderHeaderPanel();
+          renderOutputs(false);
+        },
+        onToggleMute: () => {
+          if (AUD) {
+            AUD.toggleMute();
+            syncAudioControlsUi();
+          }
+        },
+        onLoadSlot: (slotId) => {
+          const slot = S.listSavedSlots().find((sl) => sl.id === slotId);
+          if (!slot || !slot.snapshot) return;
+          pushHistory(true);
+          stopSimulation();
+          openSettingsIds.clear();
+          applyImportedStateObject(slot.snapshot);
+          showToast(`Virtual Flipper OS wczytał slot: ${slot.name}`);
+        },
+        onLoadSdFile: async (fname) => {
+          if (!USB || !USB.isConnected()) {
+            showToast('Najpierw połącz Flippera po USB.');
+            return;
+          }
+          try {
+            const res = await USB.readScript(fname);
+            pushHistory(true);
+            stopSimulation();
+            const parsed = S.parseDuckyTxt(res.content, buildDefaultState().header);
+            if (parsed.detectedFw && D.FIRMWARES[parsed.detectedFw]) state.firmware = parsed.detectedFw;
+            state.filename = S.sanitizeFilename(res.name);
+            state.header = parsed.header;
+            state.steps = assignStepIds(parsed.steps);
+            persistState();
+            renderAll();
+            showToast(`Wczytano z SD Flippera: ${res.name}`);
+          } catch (err) {
+            showToast(err && err.message ? err.message : 'Błąd odczytu pliku z SD.');
+          }
+        },
+        getSlots: () => S.listSavedSlots(),
+        getSdFiles: () => (USB && typeof USB.getLastSdFiles === 'function' ? USB.getLastSdFiles() : [])
+      });
+    }
+
+    // =======================================================================
+    // 10. MODAL WEB SERIAL API + TELEMETRIA BATERII/SD + QUICK FLASH
     // =======================================================================
     const usbLogLines = [];
 
     function appendUsbLog(line) {
       usbLogLines.push(line);
-      while (usbLogLines.length > 80) usbLogLines.shift();
+      while (usbLogLines.length > 90) usbLogLines.shift();
       if (elUsbLogOutput) {
         elUsbLogOutput.textContent = usbLogLines.join('\n');
         elUsbLogOutput.scrollTop = elUsbLogOutput.scrollHeight;
+      }
+    }
+
+    function renderUsbHardwareTelemetry(tel, isConn) {
+      if (!elUsbHwTelemetry) return;
+      if (!isConn) {
+        elUsbHwTelemetry.style.display = 'none';
+        return;
+      }
+
+      elUsbHwTelemetry.style.display = '';
+      const bat = tel && tel.battery;
+      const sd = tel && tel.storage;
+
+      if (bat && bat.charge != null) {
+        if (elUsbBatPct) elUsbBatPct.textContent = `${bat.charge}%`;
+        if (elUsbBatBar) {
+          elUsbBatBar.style.width = `${bat.charge}%`;
+          elUsbBatBar.style.background = bat.charge <= 20
+            ? 'linear-gradient(90deg, #ef4444, #f97316)'
+            : 'linear-gradient(90deg, #22c55e, #4ade80)';
+        }
+        const parts = [bat.stateLabel];
+        if (bat.voltageMv) parts.push(`${(bat.voltageMv / 1000).toFixed(2)} V`);
+        if (bat.tempC != null) parts.push(`${bat.tempC}°C`);
+        if (bat.healthPct != null) parts.push(`Cond: ${bat.healthPct}%`);
+        if (elUsbBatSub) elUsbBatSub.textContent = parts.join(' · ');
+      } else {
+        if (elUsbBatPct) elUsbBatPct.textContent = '--%';
+        if (elUsbBatBar) elUsbBatBar.style.width = '0%';
+        if (elUsbBatSub) elUsbBatSub.textContent = 'Odczyt power info...';
+      }
+
+      if (sd && sd.mounted) {
+        if (elUsbSdFree) elUsbSdFree.textContent = `${sd.freeLabel} wolne`;
+        if (elUsbSdBar) elUsbSdBar.style.width = `${sd.usedPct}%`;
+        if (elUsbSdSub) elUsbSdSub.textContent = `${sd.fsType} · Zajęte ${sd.usedPct}% (${sd.usedLabel} / ${sd.totalLabel})`;
+      } else if (sd && !sd.mounted) {
+        if (elUsbSdFree) elUsbSdFree.textContent = 'Brak SD';
+        if (elUsbSdBar) elUsbSdBar.style.width = '0%';
+        if (elUsbSdSub) elUsbSdSub.textContent = 'Włóż kartę microSD do Flippera.';
+      } else {
+        if (elUsbSdFree) elUsbSdFree.textContent = '--';
+        if (elUsbSdBar) elUsbSdBar.style.width = '0%';
+        if (elUsbSdSub) elUsbSdSub.textContent = 'Odczyt storage info /ext...';
       }
     }
 
@@ -1499,6 +2034,7 @@
       const isConn = Boolean(st && st.connected);
       const isBusy = Boolean(st && st.busy);
       const info = st && st.deviceInfo;
+      const tel = (st && st.telemetry) || (USB && typeof USB.getTelemetry === 'function' ? USB.getTelemetry() : null);
 
       if (elUsbSupportWarn) {
         if (!sup.ok) {
@@ -1509,8 +2045,16 @@
         }
       }
 
+      if (elBtnHudQuickFlash) {
+        elBtnHudQuickFlash.style.display = isConn ? '' : 'none';
+        elBtnHudQuickFlash.disabled = isBusy;
+      }
+
       if (elBtnHudUsb) elBtnHudUsb.classList.toggle('is-connected', isConn);
-      if (elHudUsbLabel) elHudUsbLabel.textContent = isConn ? (info && info.name ? info.name : 'Flipper') : 'USB';
+      if (elHudUsbLabel) {
+        const batTxt = tel && tel.battery && tel.battery.charge != null ? ` ${tel.battery.charge}%` : '';
+        elHudUsbLabel.textContent = isConn ? `${info && info.name ? info.name : 'Flipper'}${batTxt}` : 'USB';
+      }
 
       if (elUsbStatusDot) {
         elUsbStatusDot.className = 'bu-usb-dot';
@@ -1532,6 +2076,8 @@
           elUsbDeviceInfo.textContent = 'Podłącz Flipper Zero kablem USB-C i zamknij qFlipper przed połączeniem.';
         }
       }
+
+      renderUsbHardwareTelemetry(tel, isConn);
 
       if (elBtnUsbConnect) {
         elBtnUsbConnect.style.display = isConn ? 'none' : '';
@@ -1572,13 +2118,44 @@
       `).join('');
     }
 
-    async function refreshUsbFilesList() {
+    async function refreshUsbFilesAndState() {
       if (!USB || !USB.isConnected()) return;
       try {
+        if (typeof USB.readHwTelemetry === 'function') await USB.readHwTelemetry();
         const files = await USB.listBadUsbFiles();
         renderUsbSdFiles(files);
       } catch (err) {
-        showToast(err && err.message ? err.message : 'Błąd odczytu plików z karty SD.');
+        showToast(err && err.message ? err.message : 'Błąd odczytu stanu karty SD.');
+      }
+    }
+
+    async function flashCurrentScriptToUsb() {
+      if (!USB || !USB.isConnected()) {
+        openUsbModal();
+        return;
+      }
+      const compiled = lastCompiled || S.compileScript(state);
+      if (compiled.errors.length > 0) {
+        sfx('error');
+        showToast('Popraw błędy walidacji przed wgraniem na Flippera.');
+        return;
+      }
+      if (!compiled.text.trim()) {
+        sfx('error');
+        showToast('Skrypt jest pusty.');
+        return;
+      }
+      try {
+        const exportPayload = S.buildExportScript(state, compiled);
+        const res = await USB.uploadScript(state.filename, exportPayload);
+        grantXp(25);
+        sfx('success');
+        showToast(`Quick Flash OK: ${res.name} (${res.bytes} B) w /ext/badusb/!`);
+        const files = await USB.listBadUsbFiles();
+        renderUsbSdFiles(files);
+      } catch (err) {
+        sfx('error');
+        showToast(err && err.message ? err.message : 'Błąd wgrywania skryptu.');
       }
     }
 
@@ -1587,7 +2164,8 @@
       updateUsbUi(USB ? {
         connected: USB.isConnected(),
         busy: USB.isBusy(),
-        deviceInfo: USB.getDeviceInfo()
+        deviceInfo: USB.getDeviceInfo(),
+        telemetry: typeof USB.getTelemetry === 'function' ? USB.getTelemetry() : null
       } : {});
       elUsbModal.classList.add('is-open');
     }
@@ -1599,6 +2177,7 @@
     function initUsbBridge() {
       if (elBtnWebSerial) elBtnWebSerial.addEventListener('click', openUsbModal);
       if (elBtnHudUsb) elBtnHudUsb.addEventListener('click', openUsbModal);
+      if (elBtnHudQuickFlash) elBtnHudQuickFlash.addEventListener('click', flashCurrentScriptToUsb);
       if (elBtnCloseUsb) elBtnCloseUsb.addEventListener('click', closeUsbModal);
       if (elUsbModal) {
         elUsbModal.addEventListener('click', (e) => {
@@ -1615,8 +2194,11 @@
         elBtnUsbConnect.addEventListener('click', async () => {
           try {
             await USB.connect();
+            sfx('usb');
+            grantXp(20);
             showToast('Połączono z Flipper Zero po USB!');
-            await refreshUsbFilesList();
+            const files = await USB.listBadUsbFiles();
+            renderUsbSdFiles(files);
           } catch (err) {
             if (err && err.message) showToast(err.message);
           }
@@ -1626,34 +2208,17 @@
       if (elBtnUsbDisconn) {
         elBtnUsbDisconn.addEventListener('click', async () => {
           await USB.disconnect();
+          sfx('toggle');
           showToast('Rozłączono Flipper Zero.');
         });
       }
 
       if (elBtnUsbListFiles) {
-        elBtnUsbListFiles.addEventListener('click', refreshUsbFilesList);
+        elBtnUsbListFiles.addEventListener('click', refreshUsbFilesAndState);
       }
 
       if (elBtnUsbUpload) {
-        elBtnUsbUpload.addEventListener('click', async () => {
-          const compiled = lastCompiled || S.compileScript(state);
-          if (compiled.errors.length > 0) {
-            showToast('Popraw błędy walidacji przed wgraniem na Flippera.');
-            return;
-          }
-          if (!compiled.text.trim()) {
-            showToast('Skrypt jest pusty.');
-            return;
-          }
-          try {
-            const exportPayload = S.buildExportScript(state, compiled);
-            const res = await USB.uploadScript(state.filename, exportPayload);
-            showToast(`Wgrano ${res.name} (${res.bytes} B) do /ext/badusb/!`);
-            await refreshUsbFilesList();
-          } catch (err) {
-            showToast(err && err.message ? err.message : 'Błąd wgrywania skryptu.');
-          }
-        });
+        elBtnUsbUpload.addEventListener('click', flashCurrentScriptToUsb);
       }
 
       if (elUsbSdFilesList) {
@@ -1670,9 +2235,7 @@
               pushHistory(true);
               stopSimulation();
               const parsed = S.parseDuckyTxt(res.content, buildDefaultState().header);
-              if (parsed.detectedFw && D.FIRMWARES[parsed.detectedFw]) {
-                state.firmware = parsed.detectedFw;
-              }
+              if (parsed.detectedFw && D.FIRMWARES[parsed.detectedFw]) state.firmware = parsed.detectedFw;
               state.filename = S.sanitizeFilename(res.name);
               state.header = parsed.header;
               state.steps = assignStepIds(parsed.steps);
@@ -1680,17 +2243,21 @@
               renderAll();
               closeUsbModal();
               setMobilePane('editor');
+              sfx('success');
               showToast(`Wczytano z Flippera: ${res.name} (${state.steps.length} kroków).`);
             } catch (err) {
+              sfx('error');
               showToast(err && err.message ? err.message : 'Nie udało się wczytać pliku z SD.');
             }
           } else if (act === 'del') {
             if (!window.confirm(`Usunąć plik ${fname} z karty SD Flipper Zero?`)) return;
             try {
               await USB.deleteScript(fname);
+              sfx('delete');
               showToast(`Usunięto z SD: ${fname}`);
-              await refreshUsbFilesList();
+              await refreshUsbFilesAndState();
             } catch (err) {
+              sfx('error');
               showToast(err && err.message ? err.message : 'Nie udało się usunąć pliku z SD.');
             }
           }
@@ -1699,7 +2266,209 @@
     }
 
     // =======================================================================
-    // 9. MODAL ZAPISANYCH SLOTÓW PROJEKTÓW
+    // 11. MODAL QR & SHARE URL (#p=...) ORAZ AUTO-ODCZYT LINKU PRZY STARCIE
+    // =======================================================================
+    async function refreshQrModalContent() {
+      if (!N || !elQrCanvas) return;
+
+      document.querySelectorAll('[data-qrmode]').forEach((b) => {
+        b.classList.toggle('is-active', b.dataset.qrmode === activeQrMode);
+      });
+
+      let payloadText = '';
+      if (activeQrMode === 'project') {
+        payloadText = await N.buildShareUrl(state);
+      } else {
+        const compiled = lastCompiled || S.compileScript(state);
+        payloadText = S.buildExportScript(state, compiled) || compiled.text || '';
+      }
+
+      if (elInpShareUrl) elInpShareUrl.value = payloadText;
+
+      const res = N.renderQrToCanvas(elQrCanvas, payloadText, { size: 256 });
+      if (elQrMetaInfo) {
+        if (res && res.ok) {
+          elQrMetaInfo.textContent = `QR v${res.version} (${res.size}×${res.size}) · ${res.bytes} B · 100% offline (zeskanuj telefonem)`;
+        } else {
+          elQrMetaInfo.textContent = (res && res.reason) || 'Za dużo danych dla kodu QR — skopiuj link ręcznie.';
+        }
+      }
+    }
+
+    function openQrModal() {
+      if (!elQrModal) return;
+      if (elHudPopover) elHudPopover.classList.remove('is-open');
+      elQrModal.classList.add('is-open');
+      refreshQrModalContent();
+    }
+
+    function closeQrModal() {
+      if (elQrModal) elQrModal.classList.remove('is-open');
+    }
+
+    function initQrShareModal() {
+      if (elBtnOpenQrShare) elBtnOpenQrShare.addEventListener('click', openQrModal);
+      if (elBtnPopOpenQr) elBtnPopOpenQr.addEventListener('click', openQrModal);
+      if (elBtnCloseQr) elBtnCloseQr.addEventListener('click', closeQrModal);
+      if (elQrModal) {
+        elQrModal.addEventListener('click', (e) => {
+          if (e.target === elQrModal) closeQrModal();
+        });
+      }
+
+      document.querySelectorAll('[data-qrmode]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          activeQrMode = btn.dataset.qrmode;
+          sfx('click');
+          refreshQrModalContent();
+        });
+      });
+
+      if (elBtnCopyShareUrl) {
+        elBtnCopyShareUrl.addEventListener('click', async () => {
+          const val = elInpShareUrl ? elInpShareUrl.value : '';
+          if (!val) return;
+          await copyToClipboard(val);
+          sfx('success');
+          showToast(activeQrMode === 'project' ? 'Skopiowano link projektu (#p=...).' : 'Skopiowano zawartość kodu QR.');
+        });
+      }
+
+      if (elBtnDownloadQrPng) {
+        elBtnDownloadQrPng.addEventListener('click', () => {
+          if (!N || !elQrCanvas) return;
+          const fname = N.downloadQrPng(elQrCanvas, `${S.sanitizeFilename(state.filename)}_qr`);
+          sfx('success');
+          showToast(`Pobrano obraz QR: ${fname}`);
+        });
+      }
+
+      if (elBtnShareNative) {
+        elBtnShareNative.addEventListener('click', async () => {
+          const val = elInpShareUrl ? elInpShareUrl.value : '';
+          if (!val) return;
+          if (navigator.share) {
+            try {
+              await navigator.share({
+                title: `MECEPY BadUSB — ${S.sanitizeFilename(state.filename)}.txt`,
+                text: 'Projekt skryptu Flipper Zero (by Mecepy Studio)',
+                url: activeQrMode === 'project' ? val : undefined
+              });
+              return;
+            } catch (_e) {}
+          }
+          await copyToClipboard(val);
+          showToast('Skopiowano link do schowka (przeglądarka nie obsługuje systemowego Share).');
+        });
+      }
+    }
+
+    async function tryLoadSharedHash() {
+      if (!N || typeof N.readShareStateFromHash !== 'function') return;
+      const shared = await N.readShareStateFromHash();
+      if (!shared) return;
+      pushHistory(true);
+      stopSimulation();
+      openSettingsIds.clear();
+      applyImportedStateObject(shared);
+      showToast(`Załadowano udostępniony projekt: ${state.filename} (${state.steps.length} kroków).`);
+      try {
+        history.replaceState(null, '', window.location.pathname + window.location.search);
+      } catch (_e) {}
+    }
+
+    window.addEventListener('hashchange', tryLoadSharedHash);
+
+    // =======================================================================
+    // 12. MODAL WERYFIKATORA ZNAKU WODNEGO I SUMY KONTROLNEJ CRC
+    // =======================================================================
+    function runCrcVerification(rawText) {
+      if (!elCrcResultBox) return;
+      const res = S.verifyWatermark(rawText);
+
+      if (!res.found) {
+        elCrcResultBox.innerHTML = `<div class="bu-audit-item is-warn">${S.escHtml(res.reason)}</div>`;
+        sfx('error');
+        return;
+      }
+
+      const m = res.meta || {};
+      const ok = res.valid;
+      sfx(ok ? 'success' : 'error');
+
+      elCrcResultBox.innerHTML = `
+        <div class="bu-crc-card ${ok ? 'is-valid' : 'is-tampered'}">
+          <div class="bu-crc-head">
+            <span>${ok ? 'Integralność potwierdzona' : 'Wykryto modyfikację pliku'}</span>
+            <span class="bu-crc-badge ${ok ? 'is-ok' : 'is-err'}">${ok ? 'CRC OK' : 'ZMODYFIKOWANO'}</span>
+          </div>
+          <div class="bu-crc-grid">
+            <div class="bu-crc-row"><span>Autor / Studio</span><strong>${S.escHtml(m.author || 'Mecepy')} (${S.escHtml(m.studio || 'by Mecepy Studio')})</strong></div>
+            <div class="bu-crc-row"><span>Data i godzina</span><strong>${S.escHtml(m.date || '--')} ${S.escHtml(m.time || '')} (${S.escHtml(m.tz || 'LOCAL')})</strong></div>
+            <div class="bu-crc-row"><span>Źródło (URL)</span><strong title="${S.escHtml(m.url || '')}">${S.escHtml(m.url || m.canonical || '--')}</strong></div>
+            <div class="bu-crc-row"><span>Plik / Profil</span><strong>${S.escHtml(m.file || '--')} · ${S.escHtml(String(m.fw || '').toUpperCase())} / ${S.escHtml(String(m.os || '').toUpperCase())}</strong></div>
+            <div class="bu-crc-row"><span>Wersja Studio / Kroki</span><strong>v${S.escHtml(m.ver || '?')} · ${Number(m.steps) || 0} kroków (${res.lineCount} linii)</strong></div>
+            <div class="bu-crc-row"><span>CRC (zapisane / obliczone)</span><strong>${S.escHtml(res.expectedCrc)} / ${S.escHtml(res.actualCrc)}</strong></div>
+          </div>
+          <div style="padding:0 13px 11px;" class="bu-hint">${S.escHtml(res.reason)}</div>
+        </div>
+      `;
+    }
+
+    function openCrcModal() {
+      if (!elCrcModal) return;
+      if (elHudPopover) elHudPopover.classList.remove('is-open');
+      elCrcModal.classList.add('is-open');
+    }
+
+    function closeCrcModal() {
+      if (elCrcModal) elCrcModal.classList.remove('is-open');
+    }
+
+    function initCrcModal() {
+      if (elBtnOpenCrcModal) elBtnOpenCrcModal.addEventListener('click', openCrcModal);
+      if (elBtnPopOpenCrc) elBtnPopOpenCrc.addEventListener('click', openCrcModal);
+      if (elBtnCloseCrc) elBtnCloseCrc.addEventListener('click', closeCrcModal);
+      if (elCrcModal) {
+        elCrcModal.addEventListener('click', (e) => {
+          if (e.target === elCrcModal) closeCrcModal();
+        });
+      }
+
+      if (elBtnCrcCheck) {
+        elBtnCrcCheck.addEventListener('click', () => {
+          runCrcVerification(elTxtCrcInput ? elTxtCrcInput.value : '');
+        });
+      }
+
+      if (elBtnCrcUseCurrent) {
+        elBtnCrcUseCurrent.addEventListener('click', () => {
+          const compiled = lastCompiled || S.compileScript(state);
+          const payload = S.buildExportScript(state, compiled);
+          if (elTxtCrcInput) elTxtCrcInput.value = payload;
+          runCrcVerification(payload);
+        });
+      }
+
+      if (elBtnCrcPickFile && elFileCrcInput) {
+        elBtnCrcPickFile.addEventListener('click', () => elFileCrcInput.click());
+        elFileCrcInput.addEventListener('change', (e) => {
+          const f = e.target.files && e.target.files[0];
+          if (!f) return;
+          const r = new FileReader();
+          r.onload = () => {
+            const txt = String(r.result || '');
+            if (elTxtCrcInput) elTxtCrcInput.value = txt;
+            runCrcVerification(txt);
+          };
+          r.readAsText(f, 'utf-8');
+          elFileCrcInput.value = '';
+        });
+      }
+    }
+
+    // =======================================================================
+    // 13. MODAL ZAPISANYCH SLOTÓW PROJEKTÓW
     // =======================================================================
     function renderSlotsUi() {
       const slots = S.listSavedSlots();
@@ -1740,7 +2509,7 @@
     }
 
     // =======================================================================
-    // 10. INTEGRACJA Z SYSTEMEM MOTYWÓW MECEPY (../motywy.js)
+    // 14. INTEGRACJA Z SYSTEMEM MOTYWÓW MECEPY (../motywy.js)
     // =======================================================================
     function syncThemeControlsUi() {
       const disabled = localStorage.getItem(THEMES_DISABLED_KEY) === '1';
@@ -1800,6 +2569,7 @@
 
           if (window.MECEPY_THEMES && !nextDisabled) window.MECEPY_THEMES.resetAuto();
           syncThemeControlsUi();
+          sfx('toggle');
           showToast(nextDisabled ? 'Wyłączono motyw sezonowy (tryb bazowy).' : 'Włączono motywy MECEPY.');
         });
       }
@@ -1809,7 +2579,10 @@
           e.stopPropagation();
           const open = elHudPopover.classList.toggle('is-open');
           elBtnHudSettings.setAttribute('aria-expanded', String(open));
-          if (open) syncThemeControlsUi();
+          if (open) {
+            syncThemeControlsUi();
+            syncAudioControlsUi();
+          }
         });
 
         document.addEventListener('click', (e) => {
@@ -1829,6 +2602,7 @@
           try { localStorage.removeItem(THEMES_DISABLED_KEY); } catch (_e) {}
           window.MECEPY_THEMES.previewSpecial(btn.dataset.pickTheme);
           syncThemeControlsUi();
+          sfx('click');
         });
       }
 
@@ -1837,6 +2611,7 @@
           try { localStorage.removeItem(THEMES_DISABLED_KEY); } catch (_e) {}
           if (window.MECEPY_THEMES) window.MECEPY_THEMES.resetAuto();
           syncThemeControlsUi();
+          sfx('click');
           showToast('Przywrócono automatyczny motyw na dziś.');
         });
       }
@@ -1852,6 +2627,7 @@
           try { localStorage.removeItem(THEMES_DISABLED_KEY); } catch (_e) {}
           window.MECEPY_THEMES.previewSpecial(pick);
           syncThemeControlsUi();
+          sfx('click');
           showToast(`Wylosowano motyw: ${window.MECEPY_THEMES.THEMES[pick].menuPL || pick}`);
         });
       }
@@ -1873,7 +2649,7 @@
     }
 
     // =======================================================================
-    // 11. GŁÓWNA PĘTLA RENDERU I OBSŁUGA ZDARZEŃ
+    // 15. GŁÓWNA PĘTLA RENDERU I OBSŁUGA ZDARZEŃ
     // =======================================================================
     function renderAll() {
       if (elInpFilename) elInpFilename.value = state.filename || 'payload';
@@ -1881,12 +2657,12 @@
       renderHeaderPanel();
       renderPalette();
       renderLibrary();
+      renderVariablesPanel();
       renderOutputs(true);
       renderSlotsUi();
       updateUndoRedoBtns();
     }
 
-    // Przełączniki Firmware / OS / PL
     document.querySelectorAll('[data-fw]').forEach((btn) => {
       btn.addEventListener('click', () => {
         if (state.firmware === btn.dataset.fw) return;
@@ -1897,6 +2673,7 @@
         if (fw && state.header.mode === 'bt') state.header.btCmd = fw.btDefaultCmd || 'BT_ID';
         persistState();
         renderAll();
+        sfx('toggle');
       });
     });
 
@@ -1909,6 +2686,7 @@
         renderTopControls();
         renderLibrary();
         renderOutputs(true);
+        sfx('toggle');
       });
     });
 
@@ -1920,10 +2698,10 @@
         persistState();
         renderTopControls();
         renderOutputs(false);
+        sfx('toggle');
       });
     });
 
-    // Tryb nagłówka HID
     document.querySelectorAll('[data-hmode]').forEach((btn) => {
       btn.addEventListener('click', () => {
         if (btn.disabled || state.header.mode === btn.dataset.hmode) return;
@@ -1932,6 +2710,7 @@
         persistState();
         renderHeaderPanel();
         renderOutputs(false);
+        sfx('click');
       });
     });
 
@@ -1961,21 +2740,39 @@
       });
     }
 
-    // Kategorie palety bloków
+    if (elSelKbdInspect) {
+      elSelKbdInspect.addEventListener('change', () => {
+        kbdInspectLayout = elSelKbdInspect.value || 'en-US';
+        if (lastCompiled) renderKeyboardInspector(lastCompiled);
+        sfx('click');
+      });
+    }
+
+    if (elBtnToggleCompact) {
+      elBtnToggleCompact.addEventListener('click', () => {
+        compactMode = !compactMode;
+        expandedCompactIds.clear();
+        sfx('toggle');
+        renderOutputs(true);
+        showToast(compactMode ? 'Tryb kompaktowy: kliknij dowolny pasek kroku, aby go rozwinąć.' : 'Rozwinięto wszystkie kafelki kroków.');
+      });
+    }
+
     if (elPaletteCatTabs) {
       elPaletteCatTabs.addEventListener('click', (e) => {
         const btn = e.target.closest('[data-palcat]');
         if (!btn) return;
         activePalCat = btn.dataset.palcat;
         renderPalette();
+        sfx('click');
       });
     }
 
-    // Zakładki Makra / Szablony i wyszukiwarka
     document.querySelectorAll('[data-libtab]').forEach((btn) => {
       btn.addEventListener('click', () => {
         activeLibTab = btn.dataset.libtab;
         renderLibrary();
+        sfx('click');
       });
     });
 
@@ -1986,13 +2783,18 @@
       elPalette.addEventListener('click', (e) => {
         const btn = e.target.closest('[data-add-cmd]');
         if (!btn || btn.disabled) return;
+        if (N && typeof N.hideTooltip === 'function') N.hideTooltip(true);
+
         pushHistory(true);
         stopSimulation();
         const type = btn.dataset.addCmd;
         const newStep = makeStep(type);
         state.steps.push(newStep);
+        if (compactMode) expandedCompactIds.add(newStep.id);
         persistState();
         renderOutputs(true);
+        sfx('add');
+        grantXp(3);
 
         const def = D.COMMAND_MAP.get(type);
         if (window.innerWidth <= 900) {
@@ -2003,7 +2805,7 @@
       });
     }
 
-    // Dodawanie makr i ładowanie pełnych szablonów
+    // Makra i pełne szablony
     if (elMacroList) {
       elMacroList.addEventListener('click', (e) => {
         const macroBtn = e.target.closest('[data-add-macro]');
@@ -2015,6 +2817,8 @@
           macro.steps.forEach((st) => state.steps.push(makeStep(st.type, st)));
           persistState();
           renderOutputs(true);
+          sfx('add');
+          grantXp(6);
           showToast(`Dodano makro: ${macro.title}`);
           if (window.innerWidth > 900 && elStepsList.lastElementChild) {
             elStepsList.lastElementChild.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -2032,12 +2836,16 @@
           pushHistory(true);
           stopSimulation();
           openSettingsIds.clear();
+          expandedCompactIds.clear();
           state.os = tpl.os || state.os;
           state.filename = tpl.filename || 'payload';
           state.header = Object.assign(buildDefaultState().header, tpl.header || {});
+          state.variables = S.normalizeVariables(tpl.variables);
           state.steps = tpl.steps.map((st) => makeStep(st.type, st));
+          if (state.variables.length > 0) setVarsPanelOpen(true);
           persistState();
           renderAll();
+          sfx('success');
           if (window.innerWidth <= 900) setMobilePane('editor');
           showToast(`Załadowano szablon: ${tpl.title}`);
         }
@@ -2053,17 +2861,32 @@
         const step = state.steps[idx];
         if (!step) return;
 
-        // Szybkie opóźnienie DELAY
+        // Rozwijanie pojedynczego zwiniętego kafelka w trybie kompaktowym
+        if (card.classList.contains('is-compact') && !e.target.closest('.bu-step-actions') && !e.target.closest('.bu-drag-handle')) {
+          expandedCompactIds.add(step.id);
+          sfx('click');
+          renderOutputs(true);
+          return;
+        }
+
+        // Kliknięcie nagłówka rozwiniętego kafelka w trybie kompaktowym zwija go z powrotem
+        if (compactMode && expandedCompactIds.has(step.id) && e.target.closest('.bu-step-head-left') && !e.target.closest('.bu-drag-handle')) {
+          expandedCompactIds.delete(step.id);
+          sfx('click');
+          renderOutputs(true);
+          return;
+        }
+
         const qMs = e.target.closest('[data-quick-ms]');
         if (qMs) {
           pushHistory(true);
           step.ms = Number(qMs.dataset.quickMs);
           persistState();
           renderOutputs(true);
+          sfx('click');
           return;
         }
 
-        // Pad kierunkowy myszy
         const mPad = e.target.closest('[data-mpad]');
         if (mPad) {
           pushHistory(true);
@@ -2078,6 +2901,7 @@
           }
           persistState();
           renderOutputs(true);
+          sfx('click');
           return;
         }
 
@@ -2086,8 +2910,10 @@
         const act = actBtn.dataset.act;
 
         if (act === 'settings') {
+          if (compactMode && !expandedCompactIds.has(step.id)) expandedCompactIds.add(step.id);
           if (openSettingsIds.has(step.id)) openSettingsIds.delete(step.id);
           else openSettingsIds.add(step.id);
+          sfx('click');
           renderOutputs(true);
           return;
         }
@@ -2097,6 +2923,7 @@
           step.opts = D.normalizeStepOpts({});
           persistState();
           renderOutputs(true);
+          sfx('toggle');
           showToast('Zresetowano ustawienia tego kroku.');
           return;
         }
@@ -2106,17 +2933,23 @@
 
         if (act === 'del') {
           openSettingsIds.delete(step.id);
+          expandedCompactIds.delete(step.id);
           state.steps.splice(idx, 1);
+          sfx('delete');
         } else if (act === 'up' && idx > 0) {
           [state.steps[idx - 1], state.steps[idx]] = [state.steps[idx], state.steps[idx - 1]];
+          sfx('move');
         } else if (act === 'down' && idx < state.steps.length - 1) {
           [state.steps[idx + 1], state.steps[idx]] = [state.steps[idx], state.steps[idx + 1]];
+          sfx('move');
         } else if (act === 'dup') {
           const clone = JSON.parse(JSON.stringify(step));
           clone.id = nextStepId++;
           state.steps.splice(idx + 1, 0, clone);
+          sfx('add');
         } else if (act === 'toggle') {
           step.enabled = step.enabled === false;
+          sfx('toggle');
         }
 
         persistState();
@@ -2129,7 +2962,6 @@
         const step = state.steps[Number(card.dataset.idx)];
         if (!step) return;
 
-        // Edycja ustawień kafelka (opts)
         const optKey = e.target.dataset.opt;
         if (optKey) {
           pushHistory(false);
@@ -2178,6 +3010,7 @@
           if (pill) pill.classList.toggle('is-checked', e.target.checked);
           persistState();
           renderOutputs(false);
+          sfx('click');
           return;
         }
 
@@ -2186,6 +3019,7 @@
           step[e.target.dataset.propChk] = e.target.checked;
           persistState();
           renderOutputs(false);
+          sfx('click');
           return;
         }
 
@@ -2199,6 +3033,7 @@
           if (mirrorInp) mirrorInp.value = val;
           persistState();
           renderOutputs(false);
+          sfx('click');
           return;
         }
 
@@ -2207,6 +3042,7 @@
           step.action = e.target.value;
           persistState();
           renderOutputs(true);
+          sfx('click');
           return;
         }
 
@@ -2258,6 +3094,7 @@
           state.steps.splice(toIdx, 0, moved);
           persistState();
           renderOutputs(true);
+          sfx('move');
         }
       });
 
@@ -2283,9 +3120,11 @@
         pushHistory(true);
         stopSimulation();
         openSettingsIds.clear();
+        expandedCompactIds.clear();
         state.steps = [];
         persistState();
         renderOutputs(true);
+        sfx('delete');
         showToast('Wyczyszczono listę kroków.');
       });
     }
@@ -2308,22 +3147,19 @@
           pushHistory(true);
           stopSimulation();
           openSettingsIds.clear();
+          expandedCompactIds.clear();
 
           if (/\.json$/i.test(file.name) || content.trim().startsWith('{')) {
             const parsed = S.parseProjectJson(content);
             if (!parsed.ok) {
+              sfx('error');
               showToast(parsed.reason || 'Nie udało się wczytać pliku JSON.');
               return;
             }
             const d = parsed.data;
-            state.firmware = D.FIRMWARES[d.firmware] ? d.firmware : 'momentum';
-            state.os = D.OS_MACROS[d.os] ? d.os : 'windows';
-            state.plMode = ['ascii', 'altstring', 'raw'].includes(d.plMode) ? d.plMode : 'ascii';
-            state.filename = d.filename || S.sanitizeFilename(file.name.replace(/\.badusb\.json$/i, ''));
-            state.header = Object.assign(buildDefaultState().header, d.header || {});
-            state.steps = assignStepIds(d.steps);
-            persistState();
-            renderAll();
+            if (!d.filename) d.filename = S.sanitizeFilename(file.name.replace(/\.badusb\.json$/i, ''));
+            applyImportedStateObject(d);
+            sfx('success');
             showToast(`Wczytano projekt JSON (${state.steps.length} kroków).`);
           } else {
             const parsed = S.parseDuckyTxt(content, buildDefaultState().header);
@@ -2335,6 +3171,7 @@
             state.steps = assignStepIds(parsed.steps);
             persistState();
             renderAll();
+            sfx('success');
             showToast(`Zaimportowano ${file.name} (${state.steps.length} kroków).`);
           }
         };
@@ -2347,6 +3184,7 @@
       elBtnPopExport.addEventListener('click', () => {
         const fname = S.downloadJsonFile(state, state.filename);
         if (elHudPopover) elHudPopover.classList.remove('is-open');
+        sfx('success');
         showToast(`Zapisano kopię projektu: ${fname}`);
       });
     }
@@ -2357,53 +3195,73 @@
         pushHistory(true);
         stopSimulation();
         openSettingsIds.clear();
+        expandedCompactIds.clear();
         state = buildDefaultState();
         persistState();
         if (elHudPopover) elHudPopover.classList.remove('is-open');
         renderAll();
+        sfx('toggle');
         showToast('Przywrócono projekt startowy.');
       });
     }
 
-    // Kopiowanie gotowego skryptu (z sygnaturą i ukrytym znakiem wodnym)
+    // Kopiowanie gotowego skryptu (z sygnaturą i ukrytym znakiem wodnym CRC)
     if (elBtnCopy) {
       elBtnCopy.addEventListener('click', async () => {
         const compiled = lastCompiled || S.compileScript(state);
         if (!compiled.text.trim()) {
+          sfx('error');
           showToast('Skrypt jest pusty — dodaj najpierw kroki.');
           return;
         }
         const exportPayload = S.buildExportScript(state, compiled);
-        try {
-          await navigator.clipboard.writeText(exportPayload);
-          showToast('Skopiowano kod DuckyScript do schowka.');
-        } catch (_e) {
-          const ta = document.createElement('textarea');
-          ta.value = exportPayload;
-          document.body.appendChild(ta);
-          ta.select();
-          document.execCommand('copy');
-          ta.remove();
-          showToast('Skopiowano kod DuckyScript do schowka.');
-        }
+        await copyToClipboard(exportPayload);
+        sfx('success');
+        grantXp(8);
+        showToast('Skopiowano kod DuckyScript do schowka.');
       });
     }
 
-    // Pobieranie pliku .txt (z sygnaturą i ukrytym znakiem wodnym)
+    // Pobieranie pliku .txt (z sygnaturą i ukrytym znakiem wodnym CRC)
     if (elBtnDownload) {
       elBtnDownload.addEventListener('click', () => {
         const compiled = lastCompiled || S.compileScript(state);
         if (compiled.errors.length > 0) {
+          sfx('error');
           showToast('Popraw błędy walidacji (czerwony komunikat) przed pobraniem.');
           return;
         }
         if (!compiled.text.trim()) {
+          sfx('error');
           showToast('Skrypt jest pusty — dodaj najpierw kroki.');
           return;
         }
         const exportPayload = S.buildExportScript(state, compiled);
         const fname = S.downloadTxtFile(exportPayload, state.filename);
-        showToast(`Pobrano ${fname} (UTF-8 bez BOM, LF).`);
+        sfx('success');
+        grantXp(15);
+        showToast(`Pobrano ${fname} (UTF-8 bez BOM, LF · CRC).`);
+      });
+    }
+
+    // Eksport Multi-OS (3 warianty: Windows + macOS + Linux)
+    if (elBtnExportMultiOs) {
+      elBtnExportMultiOs.addEventListener('click', () => {
+        const compiled = lastCompiled || S.compileScript(state);
+        if (compiled.errors.length > 0) {
+          sfx('error');
+          showToast('Popraw błędy walidacji przed eksportem Multi-OS.');
+          return;
+        }
+        if (!compiled.text.trim()) {
+          sfx('error');
+          showToast('Skrypt jest pusty — dodaj najpierw kroki.');
+          return;
+        }
+        const files = S.downloadMultiOsBundle(state);
+        sfx('success');
+        grantXp(20);
+        showToast(`Pobieranie 3 wariantów Multi-OS: ${files.join(', ')}`);
       });
     }
 
@@ -2422,6 +3280,8 @@
         const name = (elInpNewSlotName ? elInpNewSlotName.value : '') || state.filename || 'payload';
         const res = S.saveSlot(name, state);
         renderSlotsUi();
+        sfx('success');
+        grantXp(10);
         showToast(`Zapisano projekt: ${res.entry.name}`);
       });
     }
@@ -2437,6 +3297,7 @@
         if (act === 'del') {
           S.deleteSlot(id);
           renderSlotsUi();
+          sfx('delete');
           showToast('Usunięto zapisany projekt.');
         } else if (act === 'load') {
           const slot = S.listSavedSlots().find((s) => s.id === id);
@@ -2444,25 +3305,23 @@
           pushHistory(true);
           stopSimulation();
           openSettingsIds.clear();
-          restoreFromSnapshot(JSON.stringify(slot.snapshot));
+          expandedCompactIds.clear();
+          applyImportedStateObject(slot.snapshot);
           closeProjectsModal();
           setMobilePane('editor');
+          sfx('success');
           showToast(`Wczytano projekt: ${slot.name}`);
         }
       });
     }
 
-    // Skróty klawiszowe (Ctrl+Z / Ctrl+Y / Esc)
+    // Skróty klawiszowe globalne (Ctrl+Z / Ctrl+Y / Esc)
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
-        if (elUsbModal && elUsbModal.classList.contains('is-open')) {
-          closeUsbModal();
-          return;
-        }
-        if (elProjectsModal && elProjectsModal.classList.contains('is-open')) {
-          closeProjectsModal();
-          return;
-        }
+        if (elCrcModal && elCrcModal.classList.contains('is-open')) { closeCrcModal(); return; }
+        if (elQrModal && elQrModal.classList.contains('is-open')) { closeQrModal(); return; }
+        if (elUsbModal && elUsbModal.classList.contains('is-open')) { closeUsbModal(); return; }
+        if (elProjectsModal && elProjectsModal.classList.contains('is-open')) { closeProjectsModal(); return; }
         if (elHudPopover && elHudPopover.classList.contains('is-open')) {
           elHudPopover.classList.remove('is-open');
           if (elBtnHudSettings) elBtnHudSettings.setAttribute('aria-expanded', 'false');
@@ -2487,16 +3346,26 @@
       }
     });
 
-    // Start
+    // Inicjalizacja wszystkich podsystemów v3.0
+    initAudioControls();
     initThemeBridge();
+    initFlipperOsBridge();
     initUsbBridge();
+    initQrShareModal();
+    initCrcModal();
     setMobilePane(activeMobPane);
+    if (state.variables.length > 0) setVarsPanelOpen(true);
     renderAll();
+    tryLoadSharedHash();
   }
 
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', boot);
+  if (document.body) {
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', boot);
+    } else {
+      boot();
+    }
   } else {
-    boot();
+    document.addEventListener('DOMContentLoaded', boot);
   }
 })();
