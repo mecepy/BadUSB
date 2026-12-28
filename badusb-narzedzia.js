@@ -1,8 +1,9 @@
 /* ==========================================================================
-   MECEPY BadUSB / BadKB Studio v3.0 — Narzędzia: Rich Tooltips, QR & Share URL
-   Plik: badusb-narzedzia.js (Etap 3/12 — 100% offline, 0 zewnętrznych API,
-   wyskakujące karty opisowe na hover/przytrzymanie, pełny koder QR ISO 18004
-   v1–v20 z Reed-Solomon GF(256) oraz udostępnianie projektów w linku #p=...)
+   MECEPY BadUSB / BadKB Studio v4.0 — Narzędzia: Rich Tooltips, QR & Share URL
+   Plik: badusb-narzedzia.js (Etap 7/9 v4.0 — 100% offline, 0 zewnętrznych API,
+   rozszerzona baza kart opisowych dla wszystkich funkcji v4.0 na hover/dotyk,
+   pełny koder QR ISO/IEC 18004 v1–v20 z Reed-Solomon GF(256) oraz udostępnianie
+   projektów w kompaktowym linku #p=...)
    Autor: Mecepy / by Mecepy Studio (https://mecepy.github.io/)
    Eksport globalny: window.BadUSBNarzedzia
    ========================================================================== */
@@ -28,11 +29,124 @@
   }
 
   // =========================================================================
-  // 1. BAZA OPISÓW ELEMENTÓW INTERFEJSU (RICH TOOLTIPS / INSPECTOR CARDS)
+  // 1. BAZA OPISÓW ELEMENTÓW INTERFEJSU (RICH TOOLTIPS / INSPECTOR CARDS v4.0)
   // =========================================================================
   const UI_HELP_REGISTRY = Object.create(null);
 
   const DEFAULT_UI_HELP = {
+    // --- NOWE FUNKCJE I AUTOMATYZACJE v4.0 ---
+    flipper_fullscreen: {
+      icon: 'maximize',
+      badge: 'VIRTUAL FLIPPER OS · DESK MODE',
+      compat: 'Klawiatura + Mysz + Dotyk',
+      title: 'Pełnoekranowy Virtual Flipper OS (Zoom / Desk Mode)',
+      desc: 'Powiększa wirtualnego Flipper Zero na cały ekran bez resetowania aktualnej aplikacji, poziomu XP ani gry (Tetris / Snake). Wyświetlacz LCD 512×256 staje się wielokrotnie większy i czytelniejszy.',
+      usage: 'Kliknij przycisk „Pełny ekran” albo po prostu kliknij w dowolne miejsce obudowy / ekranu LCD (poza przyciskami D-Pad, OK i BACK). W górnym pasku zmienisz kolor LCD i zrobisz zrzut ekranu PNG.',
+      example: 'Strzałki / WASD  -> D-Pad\nEnter / Spacja   -> OK\nBackspace        -> BACK (Shift+BS = Pulpit)\nEsc              -> Zamknij powiększenie',
+      tip: 'Podczas sterowania klawiaturą w Desk Mode fizyczne przyciski na wektorowej obudowie SVG podświetlają się synchronicznie z każdym kliknięciem.'
+    },
+    smart_paste: {
+      icon: 'wand',
+      badge: 'SMART ASSIST · AUTO-PARSER',
+      compat: 'Win · macOS · Linux',
+      title: 'Smart Paste — Inteligentne wklejanie jedną linią',
+      desc: 'Automatycznie rozpoznaje intencję wpisanego lub wklejonego tekstu i jednym kliknięciem zamienia go na gotowy, skonfigurowany blok w edytorze.',
+      usage: 'Wklej link https://..., bezpośredni URL pliku (.zip/.exe/.ps1), ścieżkę folderu lub programu, komendę PowerShell/Bash, skrót klawiszowy (np. win+r, ctrl+shift+esc), pauzę (np. 1.5s) albo komunikat „popup: Tytuł | Treść” i wciśnij Enter.',
+      example: 'https://mecepy.github.io/  -> SMART_OPEN_URL\nC:\\Users\\Public            -> SMART_OPEN_FOLDER\nipconfig /all              -> SMART_SHELL_CMD\npopup: Gotowe | OK!        -> SMART_POPUP\n1.5s                       -> DELAY 1500',
+      tip: 'Możesz tu także wkleić wieloliniowy kod DuckyScript — parser sam rozbije go na osobne klocki edytora.'
+    },
+    timing_presets: {
+      icon: 'clock',
+      badge: 'SMART ASSIST · KALIBRACJA',
+      compat: 'OFW · Momentum · Unleashed',
+      title: 'Profile czasowe skryptu (1-Click Timing)',
+      desc: 'Przelicza i kalibruje czasy całego skryptu (startowy DELAY, pauzy okien, DEFAULT_DELAY i tempo STRING_DELAY) pod wybrane środowisko uruchomieniowe.',
+      usage: 'Wybierz „Szybki USB” dla nowoczesnych PC po kablu, „Bezpieczny (40ms+)” jako codzienny standard lub „Bluetooth / Starszy PC (1.5×)” przy połączeniu BLE, gdzie pakiety HID wymagają większego zapasu.',
+      example: 'Szybki USB:      start 700 ms, min. 40 ms\nBezpieczny:      start ≥1000 ms, próg ≥40 ms\nBluetooth 1.5×:  start ≥1500 ms, pauzy ×1.5, ≥55 ms',
+      tip: 'Zmianę profilu czasowego możesz w każdej chwili cofnąć skrótem Ctrl+Z.'
+    },
+    auto_fix: {
+      icon: 'wrench',
+      badge: 'SMART ASSIST · 1-CLICK',
+      compat: 'Audytor sprzętowy v4.0',
+      title: '1-Click Auto-Fix — Automatyczna naprawa błędów',
+      desc: 'Przy każdym błędzie i ostrzeżeniu audytora pojawia się przycisk „Napraw”, który jednym kliknięciem eliminuje problem w konfiguracji nagłówka lub w sekwencji kroków.',
+      usage: 'Kliknij „Napraw” przy konkretnym komunikacie (albo uruchom „Auto-Fix: napraw wszystko” z Palety Komend Ctrl+K), aby automatycznie wstawić brakujące DELAY 600, podnieść czasy do 40 ms, domknąć HOLD lub dodać brakujące zmienne {{VAR}}.',
+      example: 'Brak DELAY po Win+R -> wstawia DELAY 600\nSTRING_DELAY 20     -> podnosi do 40 ms\nNiezamknięty HOLD   -> dopisuje RELEASE',
+      tip: 'Każda akcja Auto-Fix zapisuje punkt w historii Undo/Redo, więc zawsze możesz porównać stan przed i po naprawie.'
+    },
+    next_step_suggest: {
+      icon: 'spark',
+      badge: 'SMART ASSIST · KONTEKST',
+      compat: 'Win · macOS · Linux',
+      title: 'Kontekstowe podpowiedzi kolejnego kroku',
+      desc: 'Analizuje ostatni aktywny blok na liście i podsuwa 3–4 najbardziej naturalne kolejne akcje, przyspieszając budowanie poprawnych sekwencji bez otwierania lewej palety.',
+      usage: 'Po dodaniu np. skrótu Win+R pasek podpowie DELAY 600 ms i wpisanie komendy; po HOLD zaproponuje pasujący RELEASE; po uruchomieniu Notatnika podpowie bezpieczne wpisywanie 40 ms.',
+      example: 'Po GUI r       -> [+ DELAY 600 ms] [+ STRINGLN powershell]\nPo HOLD SHIFT  -> [+ DELAY 500 ms] [+ RELEASE SHIFT]',
+      tip: 'Świetnie sprawdza się szczególnie w Trybie Skupienia (Zen Mode), gdy lewa kolumna narzędzi jest ukryta.'
+    },
+    cmd_palette: {
+      icon: 'search',
+      badge: 'SKRÓT · CTRL + K',
+      compat: 'Desktop · Klawiatura',
+      title: 'Paleta Komend (Ctrl + K)',
+      desc: 'Szybka wyszukiwarka wzorowana na VS Code — pozwala w ułamku sekundy znaleźć i dodać dowolny z 30 bloków, makr, szablonów lub wywołać akcję studio (USB, QR, CRC, Auto-Fix, pełny ekran Flippera, Tetris, Snake).',
+      usage: 'Wciśnij Ctrl+K (lub kliknij przycisk Szukaj w górnym pasku), wpisz fragment nazwy, wybierz strzałkami ↑/↓ i zatwierdź Enterem.',
+      example: 'Ctrl+K -> "popup"   -> dodaje SMART_POPUP\nCtrl+K -> "napraw"  -> uruchamia pełny Auto-Fix\nCtrl+K -> "tetris"  -> otwiera Tetrisa na pełnym ekranie',
+      tip: 'Działa z każdego miejsca w aplikacji (poza aktywnym polem tekstowym).'
+    },
+    quick_wizard: {
+      icon: 'spark',
+      badge: 'KREATOR CELU · WIZARD',
+      compat: 'Win · macOS · Linux',
+      title: 'Kreator Celu — Skrypt w 10 sekund',
+      desc: 'Prowadzi krok po kroku przez 6 najpopularniejszych scenariuszy (strona + Popup, polecenie konsoli, plik na Pulpicie, pilot Bluetooth, auto-formularz, raport diagnostyczny PC).',
+      usage: 'Wybierz cel z kafelków, uzupełnij 2 proste pola po polsku i kliknij „Zbuduj gotowy skrypt”. Możesz zastąpić obecny projekt albo dopisać nowe kroki na końcu.',
+      example: 'Scenariusz: Pilot Bluetooth -> generuje BT_ID + MAC\n+ MEDIA PLAY_PAUSE + WAIT_FOR_BUTTON_PRESS + VOLUME_UP ×5',
+      tip: 'Wszystkie wygenerowane kroki są od razu w pełni edytowalne i mają kalibrację 40 ms.'
+    },
+    pro_code_editor: {
+      icon: 'edit',
+      badge: 'TRYB PRO · DWUKIERUNKOWY',
+      compat: 'DuckyScript 1.0',
+      title: 'Dwukierunkowy Tryb PRO edycji kodu',
+      desc: 'Przełącza podgląd DuckyScript w edytowalny obszar kodu źródłowego. Pozwala ręcznie dopisać lub wkleić komendy i jednym kliknięciem przeliczyć je z powrotem na klocki edytora.',
+      usage: 'Kliknij „Edytuj PRO”, zmodyfikuj bezpośrednio linie tekstu (nagłówek ID/BT_ID, DELAY, STRINGLN, skróty), a następnie kliknij „Zastosuj do kroków”.',
+      example: 'GUI r\nDELAY 600\nSTRINGLN cmd /k ipconfig\n-> [Zastosuj do kroków] -> 3 bloki w edytorze',
+      tip: 'Uwaga: rozbudowane Smart Blocks po ręcznej edycji w Trybie PRO zamienią się na odpowiadające im czyste komendy DuckyScript.'
+    },
+    timeline_bar: {
+      icon: 'timeline',
+      badge: 'TELEMETRIA · OŚ CZASU',
+      compat: 'Podgląd na żywo',
+      title: 'Wizualna oś czasu wykonania (Timeline Bar)',
+      desc: 'Pokazuje proporcjonalny rozkład czasu całego skryptu w podziale na kategorie: opóźnienia (żółty), Smart Blocks (turkusowy), tekst (niebieski), skróty (pomarańczowy), mysz (fioletowy) i punkty WAIT_FOR_BUTTON (zielony).',
+      usage: 'Najedź na dowolny odcinek, aby sprawdzić nazwę kroku i jego czas w ms, albo kliknij segment, aby natychmiast przewinąć edytor do tego kafelka.',
+      example: '[Start 1000ms][RUN APP 1.5s][STRING 0.8s][WAIT OK]',
+      tip: 'Pozwala błyskawicznie wychwycić zbyt długie pauzy albo brakujące opóźnienia bez czytania całego kodu.'
+    },
+    custom_macros: {
+      icon: 'layers',
+      badge: 'BIBLIOTEKA · WŁASNE MAKRA',
+      compat: 'Zapis lokalny (localStorage)',
+      title: 'Własne Makra / Snippety użytkownika',
+      desc: 'Pozwala zapisać aktualną sekwencję kroków z edytora jako wielokrotnego użytku makro dostępne w zakładce „Własne” lewej biblioteki.',
+      usage: 'Ułóż powtarzalną sekwencję (np. otwarcie Twojego środowiska pracy lub zestawu stron), kliknij „+ Własne”, nadaj nazwę i wstawiaj ją później jednym kliknięciem do dowolnego projektu.',
+      example: 'Zapisane makro: "Moj Start Pracy" (4 kr.)\n1 klik -> dopisuje wszystkie 4 kroki na końcu skryptu',
+      tip: 'Własne makra działają w 100% lokalnie w przeglądarce i pojawiają się także w Palecie Komend Ctrl+K.'
+    },
+    zen_mode: {
+      icon: 'zen',
+      badge: 'ERGONOMIA · ZEN MODE',
+      compat: 'Desktop (> 900 px)',
+      title: 'Tryb Skupienia (Zen Mode)',
+      desc: 'Ukrywa lewą kolumnę palety i biblioteki, rozszerzając centralny edytor kroków oraz prawy panel Flippera i kodu — idealny do pracy nad długimi skryptami.',
+      usage: 'Kliknij ikonę Trybu Skupienia na górnym pasku. Nadal możesz szybko dodawać dowolne bloki za pomocą Smart Paste, podpowiedzi kroków oraz Palety Komend Ctrl+K.',
+      example: 'Zen Mode WŁ -> 2 szerokie kolumny (Edytor + Flipper/Kod)\nCtrl+K      -> dodawanie bloków bez lewej palety',
+      tip: 'Ponowne kliknięcie ikony natychmiast przywraca pełny układ 3-kolumnowy.'
+    },
+
+    // --- ELEMENTY BAZOWE I v3.0 (ZAKTUALIZOWANE POD v4.0) ---
     fw_ofw: {
       icon: 'cpu',
       badge: 'FIRMWARE · OFW',
@@ -139,7 +253,7 @@
       desc: 'Pozwalają zdefiniować powtarzalne wartości w jednym miejscu (np. {{URL}}, {{FOLDER}}, {{PLIK}}) i wstawiać je do dowolnej liczby bloków.',
       usage: 'Dodaj zmienną (np. URL = https://mecepy.github.io/), a potem wpisz {{URL}} w polu adresu, polecenia lub pliku. Kompilator podmieni wszystkie wystąpienia automatycznie.',
       example: 'Zmienna: PLIK = raport.txt\nW bloku: %USERPROFILE%\\Desktop\\{{PLIK}}',
-      tip: 'Świetne do gotowych szablonów — zmieniasz jedną wartość i cały skrypt aktualizuje się w locie.'
+      tip: 'Jeśli wpiszesz niezdefiniowaną zmienną, przycisk Auto-Fix w audytorze utworzy ją za Ciebie jednym kliknięciem.'
     },
     compact_mode: {
       icon: 'minimize',
@@ -161,12 +275,13 @@
     },
     flipper_os: {
       icon: 'cpu',
-      badge: 'VIRTUAL FLIPPER OS',
-      title: 'Interaktywny Flipper Zero — Klikaj guziki!',
-      desc: 'Pełna symulacja menu i aplikacji Flipper Zero bezpośrednio na ekranie LCD: Pulpit z animowanym delfinem, Paszport z XP, BadKB spięty z edytorem, Sub-GHz (analizator RSSI), NFC/RFID, Infrared (z błyskiem IR), GPIO, iButton, U2F, Settings i grywalny Snake.',
-      usage: 'Klikaj myszką lub dotykaj palcem przycisków D-Pad (góra/dół/lewo/prawo), środkowego OK oraz dolnego BACK. W aplikacji BadKB wciśnięcie OK uruchamia realną symulację Twojego skryptu!',
-      example: 'Pulpit: OK = Menu · Prawo = Paszport\nDół = /ext/badusb/ · Lewo = Szybkie akcje',
-      tip: 'Jeśli w skrypcie masz WAIT_FOR_BUTTON_PRESS, symulator zatrzyma się aż klikniesz fizycznie przycisk OK na obudowie!'
+      badge: 'VIRTUAL FLIPPER OS v4.1',
+      compat: '13 aplikacji + Desk Mode',
+      title: 'Interaktywny Virtual Flipper OS (Ultimate Edition)',
+      desc: 'Pełna symulacja Flipper Zero na ekranie LCD: Pulpit z 4 scenami delfina, PIN-Lock, Paszport XP, BadKB spięty z edytorem, Sub-GHz (TX/Saved/RAW), WiFi Marauder ESP32, NFC (MfKey32), RFID, Infrared z nauką i błyskiem IR, GPIO (LED Strobe, I2C Scanner, UART), Archive /ext oraz Apps (Tetris, Snake, Piezo Music, Stoper/Kostki).',
+      usage: 'Klikaj przyciski D-Pad, OK i BACK na obudowie — albo kliknij dowolne miejsce obudowy/ekranu, aby powiększyć Flippera na cały ekran i sterować klawiaturą (WASD / Strzałki, Enter, Backspace).',
+      example: 'Pulpit: OK = Menu (13 Apps) · Prawo = Paszport\nDół = /ext/badusb/ · Lewo = Szybkie akcje · Góra = Lock',
+      tip: 'Wszystkie przechwycone sygnały Sub-GHz, NFC, RFID i IR możesz zapisać w wirtualnym /ext i emulować później.'
     },
     sim_controls: {
       icon: 'play',
@@ -175,7 +290,7 @@
       desc: 'Odtwarza skrypt krok po kroku z regulacją prędkości (0.5×, 1×, 2×), pauzą, trybem pojedynczego kroku, podglądem wciskanych klawiszy skrótów oraz mini-padem ruchu myszy.',
       usage: 'Uruchom przed wgraniem na Flippera, aby upewnić się, że kolejność okien, opóźnień i kliknięć myszy jest dokładnie taka, jakiej oczekujesz.',
       example: '[GUI + R] -> DELAY 600ms -> [TYPE: notepad]',
-      tip: 'Długie pauzy (> 2 s) są automatycznie przyspieszane, aby testowanie trwało kilka sekund.'
+      tip: 'Jeśli w skrypcie masz WAIT_FOR_BUTTON_PRESS, symulator zatrzyma się aż klikniesz OK na Virtual Flipper OS.'
     },
     usb_serial: {
       icon: 'usb',
@@ -184,7 +299,7 @@
       desc: 'Łączy przeglądarkę (Chrome, Edge, Opera, Brave) bezpośrednio z Flipper Zero kablem USB-C. Wgrywa skrypty do /ext/badusb/, odczytuje poziom baterii, wolne miejsce na microSD oraz listę plików.',
       usage: 'Zamknij wcześniej qFlipper (zwalnia port szeregowy), podłącz Flippera i kliknij „Połącz”. Po połączeniu możesz używać przycisku Quick Flash bez otwierania okna.',
       example: 'storage write_chunk /ext/badusb/payload.txt\npower info · storage info /ext',
-      tip: 'Plik jest zapisywany binarnie porcjami po 1024 B (UTF-8 bez BOM, końce linii LF) wraz ze znakiem wodnym.'
+      tip: 'Plik jest zapisywany binarnie porcjami po 1024 B (UTF-8 bez BOM, końce linii LF) wraz ze znakiem wodnym CRC.'
     },
     usb_quick_flash: {
       icon: 'zap',
@@ -201,16 +316,16 @@
       title: 'Kod QR i udostępnianie projektu linkiem',
       desc: 'Generuje lokalnie (100% offline) kod QR oraz kompaktowy link #p=... zawierający cały projekt, albo sam kod QR z gotowym tekstem skryptu.',
       usage: 'Zeskanuj kod telefonem, aby przenieść projekt z PC na smartfon lub wyślij link znajomemu — projekt odtworzy się automatycznie bez przesyłania plików.',
-      example: 'https://mecepy.github.io/BadUSB/#p=z:...',
+      example: 'https://mecepy.github.io/BadUSB/#p=z...',
       tip: 'Możesz też pobrać wygenerowany kod QR jako ostry obraz PNG jednym kliknięciem.'
     },
     crc_verifier: {
       icon: 'shield',
       badge: 'WERYFIKATOR CRC',
       title: 'Dekoder znaku wodnego i weryfikacja integralności',
-      desc: 'Odczytuje ukryty rekord Base64 (REM #MC-META:...) z dowolnego pliku .txt wygenerowanego w MECEPY BadUSB Studio i sprawdza 32-bitową sumę kontrolną CRC.',
+      desc: 'Odczytuje ukryty rekord Base64 (REM #MC-META:...) z dowolnego pliku .txt wygenerowanego w MECEPY BadUSB Studio i sprawdza 32-bitową sumę kontrolną FNV-1a CRC.',
       usage: 'Wklej zawartość pliku .txt lub wczytaj plik z dysku, aby zobaczyć autora, datę, godzinę, adres URL generacji oraz czy plik nie został ręcznie zmodyfikowany.',
-      example: 'Status: CRC OK · by Mecepy Studio\nData: 2026-12-27 17:45:12',
+      example: 'Status: CRC OK · by Mecepy Studio\nData: 2026-12-28 11:30:00',
       tip: 'Znak wodny jest zapisany jako standardowy komentarz REM, więc Flipper Zero całkowicie go ignoruje podczas wykonywania.'
     },
     export_multi_os: {
@@ -223,12 +338,12 @@
       tip: 'Każdy z trzech plików otrzymuje własną kompilację komend OS i swój unikalny rekord CRC.'
     },
     audio_toggle: {
-      icon: 'media',
-      badge: 'SILNIK AUDIO',
-      title: 'Muzyka intro i mikro-dźwięki interfejsu',
-      desc: 'Steruje wbudowanym syntezatorem Web Audio API: ścieżką dźwiękową animacji startowej, klikami przycisków wirtualnego Flippera oraz dyskretnymi dźwiękami akcji w edytorze.',
-      usage: 'Możesz osobno wyciszyć cały dźwięk albo wyłączyć wyłącznie mikro-dźwięki kliknięć w edytorze.',
-      example: '100% Web Audio API · 0 plików MP3',
+      icon: 'volumeOn',
+      badge: 'SILNIK AUDIO · BRAAAM',
+      title: 'Muzyka intro i taktyczne mikro-dźwięki interfejsu',
+      desc: 'Steruje wbudowanym syntezatorem Web Audio API: ciemną ścieżką cyberpunk + finałem BRAAAM podczas kinowego intro, klikami D-Pada Virtual Flipper OS oraz mikro-dźwiękami w edytorze.',
+      usage: 'Dźwięk jest domyślnie włączony. Kliknij ikonę głośnika, aby szybko wyciszyć całość, lub wyłącz wyłącznie kliknięcia edytora w ustawieniach.',
+      example: '100% Web Audio API · 0 plików MP3 · Analizator FFT',
       tip: 'Ustawienia dźwięku zapisują się automatycznie w pamięci przeglądarki.'
     }
   };
@@ -248,7 +363,6 @@
     if (!key) return null;
     if (UI_HELP_REGISTRY[key]) return UI_HELP_REGISTRY[key];
 
-    // Automatyczne odpytywanie bazy komend (BadUSBDane.COMMAND_MAP)
     const dane = D();
     if (dane && dane.COMMAND_MAP && dane.COMMAND_MAP.has(key)) {
       const def = dane.COMMAND_MAP.get(key);
@@ -268,7 +382,7 @@
         icon: def.icon || 'blocks',
         badge: def.smart ? 'SMART BLOCK' : (def.badkb ? 'HID / BADKB' : 'DUCKYSCRIPT'),
         title: def.label,
-        desc: `Blok ${def.code} (${def.sub || def.type}) — kliknij, aby dodać do listy kroków edytora.`,
+        desc: `Blok ${def.code} (${def.sub || def.type}) — kliknij, aby dodać do sekwencji kroków.`,
         usage: 'Po dodaniu możesz rozwinąć jego opcje ikoną suwaków w nagłówku kafelka (powtórzenia ×N, opóźnienia przed/po, tempo pisania).',
         example: def.code,
         tip: def.smart ? 'Automatycznie dostosowuje wygenerowany kod do wybranego systemu (Windows / macOS / Linux).' : ''
@@ -380,23 +494,19 @@
     const vh = window.innerHeight;
     const aRect = anchorEl.getBoundingClientRect();
 
-    // Najpierw ustaw offscreen, aby dokładnie zmierzyć wysokość karty
     tooltipEl.style.left = '0px';
     tooltipEl.style.top = '0px';
     const tRect = tooltipEl.getBoundingClientRect();
-    const tw = tRect.width || 330;
+    const tw = tRect.width || 344;
     const th = tRect.height || 200;
 
-    // Preferuj prawą stronę elementu (świetnie wygląda dla lewej palety narzędzi)
     let left = aRect.right + 12;
     let top = aRect.top - 8;
 
     if (left + tw > vw - pad) {
-      // Jeśli nie mieści się po prawej, spróbuj po lewej
       if (aRect.left - 12 - tw >= pad) {
         left = aRect.left - 12 - tw;
       } else {
-        // W przeciwnym razie wyśrodkuj poziomo nad lub pod elementem
         left = Math.max(pad, Math.min(vw - tw - pad, aRect.left + (aRect.width - tw) / 2));
         if (aRect.bottom + 10 + th <= vh - pad) {
           top = aRect.bottom + 10;
@@ -406,7 +516,6 @@
       }
     }
 
-    // Pilnuj granic pionowych
     if (top + th > vh - pad) top = vh - th - pad;
     if (top < pad) top = pad;
 
@@ -485,7 +594,6 @@
     tooltipInitialized = true;
     ensureTooltipDom();
 
-    // 1. Najechanie myszką (Desktop)
     document.addEventListener('pointerover', (e) => {
       if (e.pointerType !== 'mouse' || isPinnedMobile) return;
       const found = findHelpTarget(e.target);
@@ -504,7 +612,6 @@
       if (e.pointerType !== 'mouse' || isPinnedMobile) return;
       const found = findHelpTarget(e.target);
       if (!found) return;
-      // Jeśli kursor przeszedł do dziecka tego samego elementu, nie zamykaj
       if (e.relatedTarget && (found.el.contains(e.relatedTarget) || (tooltipEl && tooltipEl.contains(e.relatedTarget)))) {
         return;
       }
@@ -512,7 +619,6 @@
       scheduleHideTooltip(170);
     });
 
-    // 2. Przytrzymanie palcem (Mobile / Touch — 450 ms)
     document.addEventListener('pointerdown', (e) => {
       if (e.pointerType !== 'touch' && e.pointerType !== 'pen') return;
       const found = findHelpTarget(e.target);
@@ -551,7 +657,6 @@
     document.addEventListener('pointerup', cancelLongPress, { passive: true });
     document.addEventListener('pointercancel', cancelLongPress, { passive: true });
 
-    // Zablokowanie przypadkowego kliknięcia zaraz po długim przytrzymaniu na telefonie
     document.addEventListener('click', (e) => {
       if (suppressNextClick) {
         suppressNextClick = false;
@@ -560,7 +665,6 @@
         return;
       }
 
-      // Kliknięcie dedykowanego przycisku pomocy (?)
       const trig = e.target.closest('[data-help-trigger]');
       if (trig) {
         e.preventDefault();
@@ -574,13 +678,11 @@
         return;
       }
 
-      // Kliknięcie poza otwartą kartą zamyka ją
       if (tooltipEl && tooltipEl.classList.contains('is-open') && !tooltipEl.contains(e.target)) {
         hideTooltip(true);
       }
     }, true);
 
-    // Zamknięcie przy scrollu / Escape / zmianie rozmiaru okna
     window.addEventListener('scroll', () => {
       if (!isPinnedMobile) hideTooltip(true);
     }, { passive: true });
@@ -645,7 +747,6 @@
     return rem;
   }
 
-  // Współrzędne wzorców wyrównania (Alignment Patterns) dla wersji 1..20
   const QR_ALIGN = [
     null,
     [],
@@ -656,7 +757,6 @@
     [6, 30, 54, 78], [6, 30, 56, 82], [6, 30, 58, 86], [6, 34, 62, 90]
   ];
 
-  // Tabela ISO/IEC 18004 dla poziomu korekcji L: [ecCodewordsPerBlock, numBlocks]
   const QR_EC_L = [
     null,
     [7, 1], [10, 1], [15, 1], [20, 1], [26, 1],
@@ -677,7 +777,6 @@
       }
     };
 
-    // 3 wzorce pozycji (Finder Patterns + separatory)
     const drawFinder = (r0, c0) => {
       for (let dr = -1; dr <= 7; dr++) {
         for (let dc = -1; dc <= 7; dc++) {
@@ -696,13 +795,12 @@
     drawFinder(0, size - 7);
     drawFinder(size - 7, 0);
 
-    // Wzorce wyrównania (Alignment Patterns)
     const centers = QR_ALIGN[version] || [];
     for (let i = 0; i < centers.length; i++) {
       for (let j = 0; j < centers.length; j++) {
         const cr = centers[i];
         const cc = centers[j];
-        if (isFunc[cr][cc]) continue; // Pomijamy nakładające się z Finder Patterns
+        if (isFunc[cr][cc]) continue;
         for (let dr = -2; dr <= 2; dr++) {
           for (let dc = -2; dc <= 2; dc++) {
             const d = Math.max(Math.abs(dr), Math.abs(dc));
@@ -712,13 +810,11 @@
       }
     }
 
-    // Linie taktowania (Timing Patterns)
     for (let i = 8; i < size - 8; i++) {
       if (!isFunc[6][i]) setF(6, i, i % 2 === 0);
       if (!isFunc[i][6]) setF(i, 6, i % 2 === 0);
     }
 
-    // Rezerwacja obszarów informacji formatu + stały ciemny moduł
     for (let i = 0; i <= 8; i++) {
       if (i !== 6) {
         isFunc[8][i] = 1;
@@ -731,7 +827,6 @@
     }
     setF(size - 8, 8, 1);
 
-    // Informacja o wersji (dla version >= 7, BCH 18,6)
     if (version >= 7) {
       let rem = version;
       for (let i = 0; i < 12; i++) rem = (rem << 1) ^ ((rem >>> 11) * 0x1f25);
@@ -756,7 +851,6 @@
   }
 
   function qrWriteFormatInfo(mod, size, mask) {
-    // EC Level L = 01
     const data = (0b01 << 3) | (mask & 7);
     let rem = data;
     for (let i = 0; i < 10; i++) rem = (rem << 1) ^ ((rem >>> 9) * 0x537);
@@ -764,13 +858,11 @@
 
     const getBit = (idx) => (bits >>> idx) & 1;
 
-    // Kopia 1 (wokół lewego górnego Findera)
     const row8Cols = [0, 1, 2, 3, 4, 5, 7, 8];
     for (let i = 0; i < 8; i++) mod[8][row8Cols[i]] = getBit(14 - i);
     const col8Rows = [7, 5, 4, 3, 2, 1, 0];
     for (let i = 0; i < 7; i++) mod[col8Rows[i]][8] = getBit(6 - i);
 
-    // Kopia 2 (dół-lewo i góra-prawo)
     for (let i = 0; i < 7; i++) mod[size - 1 - i][8] = getBit(14 - i);
     for (let i = 0; i < 8; i++) mod[8][size - 8 + i] = getBit(7 - i);
   }
@@ -792,7 +884,6 @@
   function qrEvaluatePenalty(mod, size) {
     let penalty = 0;
 
-    // Reguła 1: ciągi >= 5 jednakowych modułów w wierszach i kolumnach
     for (let r = 0; r < size; r++) {
       let runCol = 1;
       let runRow = 1;
@@ -811,7 +902,6 @@
       }
     }
 
-    // Reguła 2: bloki 2×2 tego samego koloru
     for (let r = 0; r < size - 1; r++) {
       for (let c = 0; c < size - 1; c++) {
         const v = mod[r][c];
@@ -821,7 +911,6 @@
       }
     }
 
-    // Reguła 4: bilans ciemnych modułów
     let dark = 0;
     for (let r = 0; r < size; r++) {
       for (let c = 0; c < size; c++) dark += mod[r][c];
@@ -838,7 +927,6 @@
       return { ok: false, reason: 'Brak danych do zakodowania w kodzie QR.' };
     }
 
-    // Dobierz najmniejszą pasującą wersję 1..20 (poziom korekcji L)
     let chosen = null;
     for (let v = 1; v <= 20; v++) {
       const base = qrCreateBaseMatrix(v);
@@ -861,7 +949,6 @@
 
     const { v, base, ecPerBlock, numBlocks, dataCapacityCW, countBits } = chosen;
 
-    // Budowa strumienia bitów (Tryb bajtowy 0100 + długość + bajty + terminator + padding)
     const bits = [];
     const pushBits = (val, len) => {
       for (let i = len - 1; i >= 0; i--) bits.push((val >>> i) & 1);
@@ -891,7 +978,6 @@
       padToggle ^= 1;
     }
 
-    // Podział na bloki i generowanie korekcji Reed-Solomon
     const shortBlockTotal = Math.floor(base.totalCodewords / numBlocks);
     const numLongBlocks = base.totalCodewords % numBlocks;
     const numShortBlocks = numBlocks - numLongBlocks;
@@ -908,7 +994,6 @@
       ecBlocks.push(rsComputeRemainder(slice, ecPerBlock));
     }
 
-    // Przeplatanie bajtów danych i bajtów korekcji błędów
     const finalCW = [];
     const maxDataBlockLen = shortDataLen + (numLongBlocks > 0 ? 1 : 0);
     for (let i = 0; i < maxDataBlockLen; i++) {
@@ -922,14 +1007,13 @@
       }
     }
 
-    // Układanie bitów zygzakiem w macierzy
     const { size, mod, isFunc } = base;
     let bitIdx = 0;
     const totalBits = finalCW.length * 8;
     let upward = true;
 
     for (let col = size - 1; col >= 1; col -= 2) {
-      if (col === 6) col -= 1; // Pomijamy pionową linię taktowania
+      if (col === 6) col -= 1;
       for (let step = 0; step < size; step++) {
         const r = upward ? (size - 1 - step) : step;
         for (let dx = 0; dx < 2; dx++) {
@@ -946,7 +1030,6 @@
       upward = !upward;
     }
 
-    // Wybór maski 0..7 o najniższej karze
     let bestMask = 0;
     let bestScore = Infinity;
     let bestMod = null;
@@ -994,7 +1077,7 @@
     ctx.scale(dpr, dpr);
 
     if (!encoded.ok) {
-      ctx.fillStyle = '#0d1017';
+      ctx.fillStyle = '#07090e';
       ctx.fillRect(0, 0, pxSize, pxSize);
       ctx.strokeStyle = 'rgba(239,68,68,0.5)';
       ctx.strokeRect(4, 4, pxSize - 8, pxSize - 8);
@@ -1117,7 +1200,7 @@
       : [];
 
     return {
-      v: 3,
+      v: 4,
       f: state.firmware || 'momentum',
       o: state.os || 'windows',
       p: state.plMode || 'ascii',
