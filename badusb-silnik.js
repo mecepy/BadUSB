@@ -1,8 +1,9 @@
 /* ==========================================================================
-   MECEPY BadUSB / BadKB Studio v3.0 — Silnik Kompilacji, Zmiennych, Audytu i I/O
-   Plik: badusb-silnik.js (Etap 9/12 v3.0 — Zmienne {{NAZWA}}, 30 bloków,
-   bezpieczne 40 ms, inspektor klawiatury, weryfikator znaku wodnego i CRC,
-   eksport Multi-OS, zaawansowany symulator z pauzą/krokiem/WAIT_OK/myszą)
+   MECEPY BadUSB / BadKB Studio v4.0 — Silnik Kompilacji, Automatyzacji i I/O
+   Plik: badusb-silnik.js (Etap 6/9 v4.0 — Zmienne {{NAZWA}}, 30 bloków,
+   kalibracja 40 ms, 1-Click Auto-Fix, parser Smart Paste, kontekstowe
+   podpowiedzi kroków, Profile czasowe, Oś czasu wykonania, Kreator Celu,
+   Własne Makra, inspektor klawiatury, weryfikator CRC, Multi-OS i symulator)
    Wymaga: window.BadUSBDane (badusb-dane.js v3.0)
    Autor: Mecepy / by Mecepy Studio (https://mecepy.github.io/)
    Eksport globalny: window.BadUSBSilnik
@@ -11,17 +12,19 @@
   'use strict';
 
   const SLOTS_KEY = 'mecepy_badusb_slots_v1';
-  const PROJECT_SIG = 'MECEPY_BADUSB_PROJECT_V3';
+  const CUSTOM_MACROS_KEY = 'mecepy_badusb_custom_macros_v1';
+  const PROJECT_SIG = 'MECEPY_BADUSB_PROJECT_V4';
   const LEGACY_SIGS = new Set([
     'MECEPY_BADUSB_PROJECT_V1',
     'MECEPY_BADUSB_PROJECT_V2',
-    'MECEPY_BADUSB_PROJECT_V3'
+    'MECEPY_BADUSB_PROJECT_V3',
+    'MECEPY_BADUSB_PROJECT_V4'
   ]);
 
   const STUDIO_NAME = 'by Mecepy Studio';
   const STUDIO_AUTHOR = 'Mecepy';
   const STUDIO_URL = 'https://mecepy.github.io/BadUSB/';
-  const STUDIO_VERSION = '3.0';
+  const STUDIO_VERSION = '4.0';
   const VISIBLE_SIGNATURE = `REM ${STUDIO_NAME} | ${STUDIO_URL}`;
   const WATERMARK_PREFIX = 'REM #MC-META:';
 
@@ -168,7 +171,7 @@
     return str.replace(RE_VAR_TOKEN, (full, rawName) => {
       const key = String(rawName || '').toUpperCase();
       if (varMap.has(key)) return varMap.get(key);
-      if (missingSet) missingSet.add(rawName);
+      if (missingSet) missingSet.add(key);
       return full;
     });
   }
@@ -301,9 +304,6 @@
     return null;
   }
 
-  /**
-   * Weryfikuje ukryty znak wodny oraz integralność 32-bitowej sumy kontrolnej CRC.
-   */
   function verifyWatermark(rawText) {
     const normalized = String(rawText || '').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
     if (!normalized.trim()) {
@@ -356,7 +356,7 @@
     'fr-FR': {
       label: 'fr-FR (AZERTY)',
       chars: new Set(['a', 'q', 'z', 'w', 'm', 'A', 'Q', 'Z', 'W', 'M', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '.', ',', ';', ':', '/', '?', '!', '-', '_', '\\', '@']),
-      hint: 'Na układzie fr-FR (AZERTY) inne położenie mają litery A/Q/Z/W/M, cyfry 0–9 oraz większość znaków interpunkcyjnych — koniecznie ustaw layout fr-FR na Flipperze.'
+      hint: 'Na układzie fr-FR (AZERTY) inne położenie mają litery A/Q/Z/W/M, cyfry 0–9 oraz znaki interpunkcyjne — ustaw layout fr-FR na Flipperze.'
     },
     'en-GB': {
       label: 'en-GB (UK)',
@@ -387,11 +387,9 @@
       };
     }
 
-    // Sprawdzenie znaków spoza ASCII (np. polskie znaki w trybie UTF-8)
     const nonAscii = new Set();
     for (let i = 0; i < combined.length; i++) {
-      const code = combined.charCodeAt(i);
-      if (code > 127) nonAscii.add(combined[i]);
+      if (combined.charCodeAt(i) > 127) nonAscii.add(combined[i]);
     }
 
     if (layoutCode === 'en-US') {
@@ -1051,7 +1049,6 @@
     }
   }
 
-  // Ekstrakcja telemetrii HID (klawisze + ruch/klik myszy) dla zaawansowanego symulatora
   function extractStepHidMeta(step, bodyLines) {
     const keys = [];
     let mouse = null;
@@ -1098,7 +1095,6 @@
       return { keys, mouse };
     }
 
-    // Dla Smart Blocks i STRING* — wyciągnij pierwszą akcję skrótu lub oznacz pisanie HID
     const first = (bodyLines && bodyLines[0]) || '';
     if (/^(GUI|CTRL|ALT|SHIFT)/i.test(first)) {
       first.split(/[\s-]+/).slice(0, 3).forEach((t) => keys.push(t.toUpperCase()));
@@ -1115,8 +1111,18 @@
     return { keys: keys.slice(0, 4), mouse };
   }
 
+  function classifyTimelineKind(stepType) {
+    if (!stepType) return 'delay';
+    if (stepType === 'WAIT_FOR_BUTTON_PRESS') return 'wait';
+    if (stepType === 'DELAY' || stepType === 'DEFAULT_DELAY' || stepType === 'DEFAULT_STRING_DELAY') return 'delay';
+    if (String(stepType).startsWith('SMART_')) return 'smart';
+    if (stepType === 'MOUSEMOVE' || stepType === 'MOUSEACTION') return 'mouse';
+    if (stepType === 'STRING' || stepType === 'STRINGLN' || stepType === 'STRING_DELAY' || stepType === 'ALTCHAR') return 'text';
+    return 'key';
+  }
+
   // =========================================================================
-  // 7. GŁÓWNY KOMPILATOR DUCKYSCRIPT 1.0 + AUDYTOR SPRZĘTOWY (MIN. 40 ms)
+  // 7. GŁÓWNY KOMPILATOR DUCKYSCRIPT 1.0 + AUDYTOR Z 1-CLICK AUTO-FIX + OŚ CZASU
   // =========================================================================
   function compileScript(state) {
     const dane = D();
@@ -1130,9 +1136,23 @@
 
     const lines = [];
     const simTimeline = [];
+    const rawTimelineSegs = [];
     const errors = [];
     const warnings = [];
+    const auditItems = [];
     const stepWarnings = Object.create(null);
+
+    let auditSeq = 1;
+    const pushAudit = (severity, message, fix = null) => {
+      if (severity === 'err') errors.push(message);
+      else warnings.push(message);
+      auditItems.push({
+        id: `aud_${auditSeq++}`,
+        severity,
+        message,
+        fix
+      });
+    };
 
     const addStepWarn = (stepId, msg) => {
       if (!stepWarnings[stepId]) stepWarnings[stepId] = [];
@@ -1148,26 +1168,42 @@
       const vp = String(h.vidPid || '').trim().toUpperCase();
       const desc = String(h.usbDesc || '').trim();
       if (!isValidVidPid(vp)) {
-        errors.push('Nagłówek USB: niepoprawny format VID:PID (wymagane 4 znaki HEX : 4 znaki HEX, np. 046D:C31C).');
+        pushAudit(
+          'err',
+          'Nagłówek USB: niepoprawny format VID:PID (wymagane 4 znaki HEX : 4 znaki HEX, np. 046D:C31C).',
+          { action: 'fix_vid_pid', label: 'Ustaw Logitech' }
+        );
       }
       if (desc && !desc.includes(':')) {
-        warnings.push('Nagłówek USB: zalecany format opisu to Producent:Produkt (z dwukropkiem, np. Logitech:USB Keyboard).');
+        pushAudit(
+          'warn',
+          'Nagłówek USB: zalecany format opisu to Producent:Produkt (z dwukropkiem, np. Logitech:USB Keyboard).',
+          { action: 'fix_usb_desc', label: 'Popraw format' }
+        );
       }
       pushLine(desc ? `ID ${vp || '046D:C31C'} ${desc}` : `ID ${vp || '046D:C31C'}`);
       deviceLabel = desc ? desc.split(':').pop() : (vp || 'USB HID');
     } else if (h.mode === 'bt') {
       if (!fw.bt) {
-        errors.push(`Tryb Bluetooth (${h.btCmd || 'BT_ID'}) nie jest obsługiwany przez ${fw.name}.`);
+        pushAudit('err', `Tryb Bluetooth (${h.btCmd || 'BT_ID'}) nie jest obsługiwany przez ${fw.name}.`, null);
       }
       const mac = String(h.mac || '').trim().toUpperCase();
       const name = String(h.btName || '').trim();
       const cmd = h.btCmd === 'BLE_ID' ? 'BLE_ID' : 'BT_ID';
 
       if (!isValidMac(mac)) {
-        errors.push('Nagłówek Bluetooth: niepoprawny adres MAC (wymagane 6 par HEX, np. D4:6A:6A:12:34:56).');
+        pushAudit(
+          'err',
+          'Nagłówek Bluetooth: niepoprawny adres MAC (wymagane 6 par HEX, np. D4:6A:6A:12:34:56).',
+          { action: 'fix_mac', label: 'Wylosuj MAC' }
+        );
       }
       if (!name) {
-        warnings.push('Nagłówek Bluetooth: wpisz nazwę urządzenia (np. Logitech MX Keys) — wymagana do poprawnego parowania.');
+        pushAudit(
+          'warn',
+          'Nagłówek Bluetooth: wpisz nazwę urządzenia (np. Logitech MX Keys) — wymagana do poprawnego parowania.',
+          { action: 'fix_bt_name', label: 'Ustaw nazwę' }
+        );
       }
       pushLine(name ? `${cmd} ${mac || 'D4:6A:6A:12:34:56'} ${name}` : `${cmd} ${mac || 'D4:6A:6A:12:34:56'}`);
       deviceLabel = name || mac || 'BT HID';
@@ -1183,7 +1219,11 @@
       curDefDelay = globalDefDelay;
       pushLine(`DEFAULT_DELAY ${globalDefDelay}`);
       if (globalDefDelay < SAFE_MIN_MS) {
-        warnings.push(`Globalne DEFAULT_DELAY (${globalDefDelay} ms) jest poniżej zalecanych ${SAFE_MIN_MS} ms — Flipper Zero może gubić komendy.`);
+        pushAudit(
+          'warn',
+          `Globalne DEFAULT_DELAY (${globalDefDelay} ms) jest poniżej zalecanych ${SAFE_MIN_MS} ms — Flipper Zero może gubić komendy.`,
+          { action: 'fix_global_def_delay', label: `Ustaw ${SAFE_MIN_MS} ms` }
+        );
       }
     }
 
@@ -1202,6 +1242,13 @@
         mouse: null,
         simText: `[Inicjalizacja HID: ${initDelay} ms]\n`
       });
+      rawTimelineSegs.push({
+        stepId: null,
+        stepIndex: 0,
+        label: `Start HID (${initDelay} ms)`,
+        ms: initDelay,
+        kind: 'delay'
+      });
     }
 
     // --- B. KOMPILACJA KROKÓW (Z PODSTAWIANIEM ZMIENNYCH {{VAR}}) ---
@@ -1215,6 +1262,7 @@
     const heldKeys = new Set();
     let maxHeldReached = 0;
     let holdOverflowFlag = false;
+    const lowMsStepIds = [];
 
     const steps = Array.isArray(state.steps) ? state.steps : [];
 
@@ -1234,12 +1282,13 @@
 
       if (enabled && !isStepSupportedByFw(step, state.firmware)) {
         const msg = `Krok #${idx + 1} (${step.type}) nie jest wspierany przez ${fw.name}.`;
-        warnings.push(msg);
+        pushAudit('warn', msg, null);
         addStepWarn(step.id, msg);
       }
 
       if (enabled && opts.charDelay > 0 && opts.charDelay < SAFE_MIN_MS) {
         addStepWarn(step.id, `Tempo pisania ${opts.charDelay} ms jest poniżej bezpiecznego progu ${SAFE_MIN_MS} ms dla Flipper Zero.`);
+        lowMsStepIds.push({ stepId: step.id, field: 'opts.charDelay' });
       }
 
       if (enabled && effPlMode === 'altstring' && state.os !== 'windows') {
@@ -1249,7 +1298,11 @@
       if (enabled && !firstActionChecked && step.type !== 'REM' && step.type !== 'DEFAULT_DELAY' && step.type !== 'DEFAULT_STRING_DELAY') {
         firstActionChecked = true;
         if (initDelay === 0 && opts.delayBefore === 0 && step.type !== 'DELAY' && step.type !== 'WAIT_FOR_BUTTON_PRESS') {
-          warnings.push('Brak początkowego DELAY przed pierwszą akcją — ustaw 500–1000 ms w nagłówku, aby komputer rozpoznał Flippera.');
+          pushAudit(
+            'warn',
+            'Brak początkowego DELAY przed pierwszą akcją — ustaw 1000 ms w nagłówku, aby komputer rozpoznał Flippera.',
+            { action: 'fix_init_delay', label: 'Dodaj 1000 ms' }
+          );
         }
       }
 
@@ -1260,9 +1313,13 @@
         opts.delayBefore === 0 &&
         (step.type === 'STRING' || step.type === 'STRINGLN' || step.type === 'STRING_DELAY' || step.type === 'ENTER')
       ) {
-        const msg = `Krok #${idx + 1}: brak DELAY po skrócie otwierającym okno — dodaj DELAY lub ustaw „Opóźnienie przed” w opcjach kafelka.`;
-        warnings.push(msg);
-        addStepWarn(step.id, 'Ustaw „Opóźnienie przed” (400–800 ms) w ustawieniach tego kafelka lub dodaj blok DELAY wyżej.');
+        const msg = `Krok #${idx + 1}: brak DELAY po skrócie otwierającym okno — dodaj pauzę 600 ms przed pisaniem.`;
+        pushAudit('warn', msg, {
+          action: 'fix_insert_delay_before',
+          label: 'Wstaw DELAY 600',
+          payload: { stepId: step.id, ms: 600 }
+        });
+        addStepWarn(step.id, 'Ustaw „Opóźnienie przed” (400–800 ms) w ustawieniach tego kafelka lub użyj Auto-Fix.');
       }
 
       const bodyLines = [];
@@ -1326,7 +1383,7 @@
           addSim: (s) => { bodySim += s; },
           addWarn: (w) => {
             if (enabled) {
-              warnings.push(`Krok #${idx + 1}: ${w}`);
+              pushAudit('warn', `Krok #${idx + 1}: ${w}`, null);
               addStepWarn(step.id, w);
             }
           }
@@ -1339,6 +1396,7 @@
             bodyMs += ms;
             if (enabled && ms > 0 && ms < SAFE_MIN_MS) {
               addStepWarn(step.id, `Opóźnienie ${ms} ms jest krótsze niż ${SAFE_MIN_MS} ms — Flipper może nie zdążyć obsłużyć poprzedniego klawisza.`);
+              lowMsStepIds.push({ stepId: step.id, field: 'ms' });
             }
             break;
           }
@@ -1349,6 +1407,7 @@
               curDefDelay = ms;
               if (ms > 0 && ms < SAFE_MIN_MS) {
                 addStepWarn(step.id, `DEFAULT_DELAY ${ms} ms jest poniżej bezpiecznego minimum ${SAFE_MIN_MS} ms.`);
+                lowMsStepIds.push({ stepId: step.id, field: 'ms' });
               }
             }
             break;
@@ -1360,6 +1419,7 @@
               curCharDelay = Math.max(SAFE_MIN_MS, ms);
               if (ms > 0 && ms < SAFE_MIN_MS) {
                 addStepWarn(step.id, `Tempo ${ms} ms może być za szybkie na Flipper Zero — zalecane minimum to ${SAFE_MIN_MS} ms.`);
+                lowMsStepIds.push({ stepId: step.id, field: 'ms' });
               }
             }
             break;
@@ -1383,7 +1443,8 @@
           case 'STRING_DELAY': {
             const d = clampInt(step.delay, 1, 5000, SAFE_MIN_MS);
             if (enabled && d < SAFE_MIN_MS) {
-              addStepWarn(step.id, `STRING_DELAY ${d} ms jest poniżej bezpiecznych ${SAFE_MIN_MS} ms — ustaw co najmniej ${SAFE_MIN_MS} ms, aby Flipper nie gubił znaków.`);
+              addStepWarn(step.id, `STRING_DELAY ${d} ms jest poniżej bezpiecznych ${SAFE_MIN_MS} ms — ustaw co najmniej ${SAFE_MIN_MS} ms.`);
+              lowMsStepIds.push({ stepId: step.id, field: 'delay' });
             }
             emitStringCore(step.text, Boolean(step.pressEnter), d);
             break;
@@ -1459,7 +1520,7 @@
             if (enabled) {
               if (!lastExecStep || lastExecStep.type === 'REPEAT' || lastExecStep.type === 'REM' || lastExecStep.type === 'DEFAULT_DELAY' || String(lastExecStep.type).startsWith('SMART_')) {
                 const msg = `Krok #${idx + 1}: komenda REPEAT powtarza tylko jedną ostatnią linię. Do powtarzania całych bloków użyj ustawienia „Powtórz krok” na kafelku!`;
-                warnings.push(msg);
+                pushAudit('warn', msg, null);
                 addStepWarn(step.id, 'Użyj ikony suwaków na kafelku powyżej, aby powtórzyć cały blok.');
               }
               bodyMs += lastExecMs * cnt;
@@ -1579,6 +1640,15 @@
           simText: opts.repeat > 1 && bodySim ? `${bodySim.trimEnd()} [x${opts.repeat}]\n` : bodySim
         });
 
+        const def = dane && dane.COMMAND_MAP ? dane.COMMAND_MAP.get(step.type) : null;
+        rawTimelineSegs.push({
+          stepId: step.id,
+          stepIndex: idx + 1,
+          label: `#${idx + 1} ${def ? def.label : step.type} (${isWait ? 'Czeka na OK' : `${finalStepMs} ms`})`,
+          ms: finalStepMs,
+          kind: classifyTimelineKind(step.type)
+        });
+
         if (step.type !== 'REPEAT') {
           lastExecMs = bodyMs;
           lastExecStep = step;
@@ -1586,22 +1656,65 @@
       }
     });
 
-    // --- C. GLOBALNE KONTROLE AUDYTORA ---
+    // --- C. GLOBALNE KONTROLE AUDYTORA Z PRZYPISANYMI AKCJAMI AUTO-FIX ---
+    if (lowMsStepIds.length > 0) {
+      pushAudit(
+        'warn',
+        `Wykryto ${lowMsStepIds.length} parametr(y) czasowe poniżej bezpiecznych ${SAFE_MIN_MS} ms — Flipper Zero może gubić znaki.`,
+        { action: 'fix_low_ms', label: `Podnieś do ${SAFE_MIN_MS} ms`, payload: { targets: lowMsStepIds } }
+      );
+    }
+
     if (missingVars.size > 0) {
-      warnings.push(`Niezdefiniowane zmienne w skrypcie: ${Array.from(missingVars).map((v) => `{{${v}}}`).join(', ')} — zdefiniuj je w panelu „Zmienne projektu”.`);
+      const varsArr = Array.from(missingVars);
+      pushAudit(
+        'warn',
+        `Niezdefiniowane zmienne w skrypcie: ${varsArr.map((v) => `{{${v}}}`).join(', ')} — dodaj je w panelu „Zmienne projektu”.`,
+        { action: 'fix_missing_vars', label: 'Utwórz zmienne', payload: { vars: varsArr } }
+      );
     }
+
     if (holdOverflowFlag) {
-      errors.push(`Sprzętowy limit Flippera: wciśnięto jednocześnie ${maxHeldReached} klawiszy przez HOLD (maksymalnie 5). Dodaj RELEASE.`);
+      pushAudit(
+        'err',
+        `Sprzętowy limit Flippera: wciśnięto jednocześnie ${maxHeldReached} klawiszy przez HOLD (maksymalnie 5). Dodaj RELEASE.`,
+        null
+      );
     }
+
     if (heldKeys.size > 0) {
-      warnings.push(`Niezamknięte przytrzymanie HOLD dla: ${Array.from(heldKeys).join(', ')} — dodaj blok RELEASE na końcu skryptu.`);
+      const keysArr = Array.from(heldKeys);
+      pushAudit(
+        'warn',
+        `Niezamknięte przytrzymanie HOLD dla: ${keysArr.join(', ')} — dodaj blok RELEASE na końcu skryptu.`,
+        { action: 'fix_unclosed_hold', label: 'Domknij RELEASE', payload: { keys: keysArr } }
+      );
     }
+
     if (altstringNonWin || (state.plMode === 'altstring' && state.os !== 'windows')) {
-      warnings.push('Tryb polskich znaków ALTSTRING działa wyłącznie na Windows. Dla macOS i Linux wybierz ASCII lub UTF-8 (z układem pl-PL).');
+      pushAudit(
+        'warn',
+        'Tryb polskich znaków ALTSTRING działa wyłącznie na Windows. Dla macOS i Linux wybierz ASCII lub UTF-8 (z układem pl-PL).',
+        { action: 'fix_altstring_os', label: 'Przełącz na ASCII' }
+      );
     }
+
     if (rawPolishDetected && !(fw.duckyLang && h.duckyLang === 'pl')) {
-      warnings.push('Wykryto polskie znaki w trybie UTF-8 — pamiętaj, aby w aplikacji BadUSB/BadKB na Flipperze ustawić układ pl-PL (albo przełącz na ASCII).');
+      pushAudit(
+        'warn',
+        'Wykryto polskie znaki w trybie UTF-8 — pamiętaj, aby w aplikacji BadUSB/BadKB na Flipperze ustawić układ pl-PL (albo przełącz na ASCII).',
+        { action: 'fix_raw_polish', label: 'Przełącz na ASCII' }
+      );
     }
+
+    // --- D. OBLICZANIE PROPORCJI DLA WIZUALNEJ OSI CZASU (TIMELINE BAR) ---
+    const totalWeight = rawTimelineSegs.reduce((acc, s) => acc + Math.max(90, s.kind === 'wait' ? 450 : s.ms), 0) || 1;
+    const timelineSegments = rawTimelineSegs.map((s) => {
+      const w = Math.max(90, s.kind === 'wait' ? 450 : s.ms);
+      return Object.assign({}, s, {
+        pct: Math.max(2, Number(((w / totalWeight) * 100).toFixed(2)))
+      });
+    });
 
     const text = lines.length > 0 ? `${lines.join('\n')}\n` : '';
     const bytes = new TextEncoder().encode(text).length;
@@ -1616,13 +1729,727 @@
       deviceLabel,
       errors,
       warnings,
+      auditItems,
       stepWarnings,
-      simTimeline
+      simTimeline,
+      timelineSegments
     };
   }
 
   // =========================================================================
-  // 8. KOLOROWANIE SKŁADNI DUCKYSCRIPT
+  // 8. SILNIK 1-CLICK AUTO-FIX (AUTOMATYCZNA NAPRAWA BŁĘDÓW AUDYTORA)
+  // =========================================================================
+  function createRawStep(type, overrides = {}) {
+    const dane = D();
+    return dane && typeof dane.createStepData === 'function'
+      ? dane.createStepData(type, overrides)
+      : Object.assign({ type, enabled: true, opts: {} }, overrides);
+  }
+
+  function applyAutoFix(state, fix) {
+    if (!state || !fix || !fix.action) return { ok: false, message: 'Brak akcji naprawczej.' };
+    const payload = fix.payload || {};
+
+    switch (fix.action) {
+      case 'fix_init_delay': {
+        state.header.initDelay = '1000';
+        return { ok: true, message: 'Auto-Fix: ustawiono startowy DELAY 1000 ms.' };
+      }
+
+      case 'fix_global_def_delay': {
+        state.header.defaultDelay = String(SAFE_MIN_MS);
+        return { ok: true, message: `Auto-Fix: podniesiono DEFAULT_DELAY do bezpiecznych ${SAFE_MIN_MS} ms.` };
+      }
+
+      case 'fix_vid_pid': {
+        state.header.vidPid = '046D:C31C';
+        if (!String(state.header.usbDesc || '').trim()) {
+          state.header.usbDesc = 'Logitech:USB Keyboard';
+        }
+        return { ok: true, message: 'Auto-Fix: ustawiono poprawny identyfikator USB (046D:C31C).' };
+      }
+
+      case 'fix_usb_desc': {
+        const cur = String(state.header.usbDesc || '').trim();
+        state.header.usbDesc = cur ? `HID:${cur}` : 'Logitech:USB Keyboard';
+        return { ok: true, message: `Auto-Fix: sformatowano opis USB jako „${state.header.usbDesc}”.` };
+      }
+
+      case 'fix_mac': {
+        state.header.mac = randomMac();
+        return { ok: true, message: `Auto-Fix: wylosowano poprawny adres MAC (${state.header.mac}).` };
+      }
+
+      case 'fix_bt_name': {
+        state.header.btName = 'Logitech MX Keys';
+        return { ok: true, message: 'Auto-Fix: dodano nazwę urządzenia Bluetooth (Logitech MX Keys).' };
+      }
+
+      case 'fix_insert_delay_before': {
+        const idx = state.steps.findIndex((s) => s.id === payload.stepId);
+        if (idx === -1) return { ok: false, message: 'Nie odnaleziono wskazanego kroku.' };
+        const ms = clampInt(payload.ms, 100, 10000, 600);
+        state.steps.splice(idx, 0, createRawStep('DELAY', { ms }));
+        return { ok: true, message: `Auto-Fix: wstawiono DELAY ${ms} ms przed krokiem #${idx + 1}.` };
+      }
+
+      case 'fix_low_ms': {
+        let count = 0;
+        const targets = Array.isArray(payload.targets) ? payload.targets : [];
+        targets.forEach((t) => {
+          const st = state.steps.find((s) => s.id === t.stepId);
+          if (!st) return;
+          if (t.field === 'opts.charDelay') {
+            st.opts = getStepOpts(st);
+            st.opts.charDelay = SAFE_MIN_MS;
+            count += 1;
+          } else if (t.field === 'delay') {
+            st.delay = SAFE_MIN_MS;
+            count += 1;
+          } else if (t.field === 'ms') {
+            st.ms = SAFE_MIN_MS;
+            count += 1;
+          }
+        });
+        return { ok: count > 0, message: `Auto-Fix: podniesiono ${count} czas(y) do bezpiecznego minimum ${SAFE_MIN_MS} ms.` };
+      }
+
+      case 'fix_unclosed_hold': {
+        const keys = Array.isArray(payload.keys) ? payload.keys : [];
+        keys.forEach((k) => {
+          state.steps.push(createRawStep('HOLD_RELEASE', { mode: 'RELEASE', key: k }));
+        });
+        return { ok: keys.length > 0, message: `Auto-Fix: dopisano RELEASE dla: ${keys.join(', ')}.` };
+      }
+
+      case 'fix_missing_vars': {
+        const vars = Array.isArray(payload.vars) ? payload.vars : [];
+        if (!Array.isArray(state.variables)) state.variables = [];
+        const existing = new Set(state.variables.map((v) => String(v.name || '').toUpperCase()));
+        let added = 0;
+        vars.forEach((name) => {
+          const clean = String(name || '').toUpperCase();
+          if (clean && !existing.has(clean)) {
+            state.variables.push({ name: clean, value: '' });
+            existing.add(clean);
+            added += 1;
+          }
+        });
+        return { ok: added > 0, message: `Auto-Fix: dodano ${added} zmienną(e) w panelu „Zmienne projektu”.` };
+      }
+
+      case 'fix_altstring_os': {
+        state.plMode = 'ascii';
+        state.steps.forEach((st) => {
+          if (st.opts && st.opts.plMode === 'altstring') st.opts.plMode = 'inherit';
+        });
+        return { ok: true, message: 'Auto-Fix: przełączono obsługę polskich znaków na uniwersalne ASCII.' };
+      }
+
+      case 'fix_raw_polish': {
+        state.plMode = 'ascii';
+        return { ok: true, message: 'Auto-Fix: przełączono tryb znaków PL na ASCII (działa na każdym układzie klawiatury).' };
+      }
+
+      default:
+        return { ok: false, message: 'Nieznana akcja Auto-Fix.' };
+    }
+  }
+
+  function applyAllAutoFixes(state) {
+    let fixedCount = 0;
+    for (let pass = 0; pass < 4; pass++) {
+      const compiled = compileScript(state);
+      const fixable = compiled.auditItems.filter((a) => a.fix);
+      if (fixable.length === 0) break;
+      let anyPass = false;
+      for (let i = 0; i < fixable.length; i++) {
+        const res = applyAutoFix(state, fixable[i].fix);
+        if (res.ok) {
+          fixedCount += 1;
+          anyPass = true;
+          // Po wstawieniu kroku przelicz ponownie, aby zachować dokładne indeksy
+          if (fixable[i].fix.action === 'fix_insert_delay_before') break;
+        }
+      }
+      if (!anyPass) break;
+    }
+    return {
+      ok: fixedCount > 0,
+      fixedCount,
+      message: fixedCount > 0
+        ? `Auto-Fix naprawił automatycznie ${fixedCount} problem(ów).`
+        : 'Brak problemów wymagających automatycznej naprawy.'
+    };
+  }
+
+  // =========================================================================
+  // 9. PARSER SMART PASTE (ROZPOZNAWANIE INTENCJI Z JEDNEJ LINII)
+  // =========================================================================
+  const KNOWN_APPS = new Set([
+    'notepad', 'calc', 'mspaint', 'powershell', 'cmd', 'wt', 'explorer', 'taskmgr',
+    'code', 'chrome', 'msedge', 'firefox', 'brave', 'terminal', 'safari', 'finder',
+    'textedit', 'gedit', 'nautilus', 'gnome-terminal'
+  ]);
+
+  const SHELL_HINTS_RE = /^(ipconfig|ping|tracert|nslookup|netstat|whoami|hostname|systeminfo|tasklist|dir|ls|cd|pwd|mkdir|rm|cp|mv|cat|echo|curl|wget|git|npm|node|python|python3|pip|winget|choco|brew|apt|sudo|systemctl|df|free|uname|ifconfig|ip\s|Get-|Set-|Start-|Stop-|Invoke-|New-|Remove-|Test-)/i;
+
+  function parseSmartPaste(rawInput, os = 'windows') {
+    const text = String(rawInput == null ? '' : rawInput).trim();
+    if (!text) return { ok: false, steps: [], summary: 'Wpisz link, ścieżkę, komendę lub tekst.' };
+
+    // 1. Surowy kod DuckyScript (np. wieloliniowy lub zaczynający się od znanej dyrektywy)
+    if (
+      /\n/.test(text) && /^(ID|BT_ID|BLE_ID|DELAY|STRING|STRINGLN|GUI|CTRL|ALT|SHIFT|REM|ENTER|MEDIA|MOUSEMOVE)\b/im.test(text)
+    ) {
+      const parsed = parseDuckyTxt(text);
+      if (parsed.steps.length > 0) {
+        return { ok: true, kind: 'ducky', steps: parsed.steps, summary: `Rozpoznano kod DuckyScript (${parsed.steps.length} kr.)` };
+      }
+    }
+
+    // 2. Pauza / opóźnienie (np. "delay 800", "wait 1.5s", "2s", "500ms")
+    const delayMatch = text.match(/^(?:(?:delay|wait|czekaj|pauza)\s+)?(\d+(?:[.,]\d+)?)\s*(ms|s|sek)?$/i);
+    if (delayMatch && (/^(?:delay|wait|czekaj|pauza)/i.test(text) || delayMatch[2])) {
+      const num = parseFloat(delayMatch[1].replace(',', '.'));
+      const isSec = delayMatch[2] && delayMatch[2].toLowerCase().startsWith('s');
+      const ms = clampInt(isSec ? Math.round(num * 1000) : Math.round(num), SAFE_MIN_MS, 600000, 500);
+      return {
+        ok: true,
+        kind: 'delay',
+        steps: [createRawStep('DELAY', { ms })],
+        summary: `Dodano opóźnienie DELAY ${ms} ms`
+      };
+    }
+
+    // 3. Komunikat Popup ("popup: Tytuł | Treść" lub "alert: Treść")
+    const popMatch = text.match(/^(?:popup|alert|msg|komunikat)\s*:\s*(.+)$/i);
+    if (popMatch) {
+      const parts = popMatch[1].split('|').map((s) => s.trim());
+      const title = parts.length > 1 ? parts[0] : 'MECEPY BadUSB';
+      const message = parts.length > 1 ? parts.slice(1).join(' | ') : parts[0];
+      return {
+        ok: true,
+        kind: 'popup',
+        steps: [createRawStep('SMART_POPUP', { title, message, iconType: 'info' })],
+        summary: `Dodano okno komunikatu („${title}”)`
+      };
+    }
+
+    // 4. Skrót klawiszowy (np. "ctrl+alt+t", "win+r", "alt+f4", "cmd+space")
+    const hkTokens = text.split(/\s*\+\s*/);
+    const modAlias = {
+      CTRL: 'CTRL', CONTROL: 'CTRL',
+      ALT: 'ALT', OPTION: 'ALT',
+      SHIFT: 'SHIFT',
+      WIN: 'GUI', WINDOWS: 'GUI', GUI: 'GUI', CMD: 'GUI', COMMAND: 'GUI', SUPER: 'GUI'
+    };
+    if (hkTokens.length >= 2 && hkTokens.length <= 4 && modAlias[hkTokens[0].toUpperCase()]) {
+      const mods = [];
+      let mainKey = '';
+      let validHk = true;
+      hkTokens.forEach((tok, i) => {
+        const up = tok.toUpperCase();
+        if (i < hkTokens.length - 1 && modAlias[up]) {
+          if (!mods.includes(modAlias[up])) mods.push(modAlias[up]);
+        } else if (i === hkTokens.length - 1) {
+          mainKey = tok.length === 1 ? tok.toLowerCase() : up;
+        } else {
+          validHk = false;
+        }
+      });
+      if (validHk && mods.length > 0 && mainKey) {
+        return {
+          ok: true,
+          kind: 'hotkey',
+          steps: [createRawStep('HOTKEY', { mods, key: mainKey })],
+          summary: `Dodano skrót klawiszowy ${formatHotkeyLine(mods, mainKey)}`
+        };
+      }
+    }
+
+    // 5. Adres URL (pobranie pliku vs otwarcie strony)
+    const isUrl = /^https?:\/\/\S+$/i.test(text) || /^www\.[a-z0-9-]+\.[a-z]{2,}/i.test(text);
+    if (isUrl) {
+      const fullUrl = /^https?:\/\//i.test(text) ? text : `https://${text}`;
+      const dlMatch = fullUrl.match(/\/([^/?#]+\.(?:zip|7z|rar|exe|msi|ps1|sh|bat|pdf|dmg|deb|tar\.gz))(?:\?.*)?$/i);
+      if (dlMatch) {
+        const fname = dlMatch[1];
+        const dest = os === 'windows' ? `%USERPROFILE%\\Downloads\\${fname}` : `~/Downloads/${fname}`;
+        return {
+          ok: true,
+          kind: 'download',
+          steps: [createRawStep('SMART_DOWNLOAD', { url: fullUrl, dest, openAfter: false, waitMs: 1500 })],
+          summary: `Rozpoznano link do pliku → Pobierz (${fname})`
+        };
+      }
+      return {
+        ok: true,
+        kind: 'url',
+        steps: [createRawStep('SMART_OPEN_URL', { url: fullUrl, browser: 'default', incognito: false, waitMs: 700 })],
+        summary: `Rozpoznano adres URL → Otwórz stronę`
+      };
+    }
+
+    // 6. Ścieżka pliku / folderu (Windows lub POSIX)
+    const isWinPath = /^[a-zA-Z]:\\/.test(text) || /^%[A-Za-z0-9_]+%/.test(text);
+    const isPosixPath = /^~\//.test(text) || /^\/(?:Users|home|tmp|etc|var|opt|Applications)\b/.test(text);
+    if (isWinPath || isPosixPath) {
+      if (/\.(exe|bat|cmd|lnk|app)$/i.test(text)) {
+        return {
+          ok: true,
+          kind: 'app',
+          steps: [createRawStep('SMART_RUN_APP', { app: text, args: '', asAdmin: false, waitMs: 900 })],
+          summary: `Rozpoznano program → Uruchom (${text.split(/[\\/]/).pop()})`
+        };
+      }
+      return {
+        ok: true,
+        kind: 'folder',
+        steps: [createRawStep('SMART_OPEN_FOLDER', { path: text, waitMs: 700 })],
+        summary: `Rozpoznano ścieżkę → Otwórz folder`
+      };
+    }
+
+    // 7. Znana nazwa aplikacji (np. "notepad", "calc", "code .")
+    const firstWord = text.split(/\s+/)[0].toLowerCase();
+    if (KNOWN_APPS.has(firstWord)) {
+      const restArgs = text.slice(firstWord.length).trim();
+      return {
+        ok: true,
+        kind: 'app',
+        steps: [createRawStep('SMART_RUN_APP', { app: text.split(/\s+/)[0], args: restArgs, asAdmin: false, waitMs: 850 })],
+        summary: `Rozpoznano aplikację → Uruchom ${firstWord}`
+      };
+    }
+
+    // 8. Polecenie powłoki / terminala
+    if (SHELL_HINTS_RE.test(text)) {
+      return {
+        ok: true,
+        kind: 'shell',
+        steps: [createRawStep('SMART_SHELL_CMD', {
+          shell: os === 'windows' ? 'powershell' : 'terminal',
+          command: text,
+          asAdmin: false,
+          keepOpen: true,
+          minimized: false,
+          waitMs: 950
+        })],
+        summary: `Rozpoznano polecenie konsoli → CONSOLE`
+      };
+    }
+
+    // 9. Bardzo długi tekst -> Schowek + Wklej (szybsze i niezawodne)
+    if (text.length > 160) {
+      return {
+        ok: true,
+        kind: 'clipboard',
+        steps: [createRawStep('SMART_CLIPBOARD', { text, pasteNow: true, pressEnter: false })],
+        summary: `Długi tekst (${text.length} zn.) → Schowek + Wklej`
+      };
+    }
+
+    // 10. Zwykły tekst -> bezpieczne STRING_DELAY 40 ms
+    return {
+      ok: true,
+      kind: 'text',
+      steps: [createRawStep('STRING_DELAY', { delay: SAFE_MIN_MS, text, pressEnter: true })],
+      summary: `Dodano bezpieczne wpisywanie (${SAFE_MIN_MS} ms/zn.)`
+    };
+  }
+
+  // =========================================================================
+  // 10. KONTEKSTOWE PODPOWIEDZI NASTĘPNEGO KROKU (NEXT-STEP SUGGESTIONS)
+  // =========================================================================
+  function getNextStepSuggestions(state) {
+    const steps = (state && Array.isArray(state.steps)) ? state.steps.filter((s) => s.enabled !== false) : [];
+    const os = (state && state.os) || 'windows';
+    const last = steps.length > 0 ? steps[steps.length - 1] : null;
+
+    if (!last) {
+      return [
+        { label: '+ Uruchom program', step: createRawStep('SMART_RUN_APP', { app: os === 'macos' ? 'Terminal' : (os === 'linux' ? 'gnome-terminal' : 'notepad'), waitMs: 900 }) },
+        { label: '+ Otwórz stronę URL', step: createRawStep('SMART_OPEN_URL', { url: 'https://mecepy.github.io/' }) },
+        { label: '+ Polecenie konsoli', step: createRawStep('SMART_SHELL_CMD', { command: os === 'windows' ? 'ipconfig /all' : 'ip -br a' }) },
+        { label: '+ Okno komunikatu', step: createRawStep('SMART_POPUP', { title: 'MECEPY BadUSB', message: 'Flipper Zero gotowy!' }) }
+      ];
+    }
+
+    if (isWindowOpeningHotkey(last)) {
+      return [
+        { label: '+ DELAY 600 ms (zalecane)', step: createRawStep('DELAY', { ms: 600 }) },
+        { label: '+ STRINGLN powershell', step: createRawStep('STRINGLN', { text: os === 'windows' ? 'powershell' : 'echo Ready' }) },
+        { label: '+ STRINGLN notepad', step: createRawStep('STRINGLN', { text: os === 'macos' ? 'TextEdit' : 'notepad' }) }
+      ];
+    }
+
+    if (last.type === 'HOLD_RELEASE' && last.mode === 'HOLD') {
+      return [
+        { label: `+ DELAY 500 ms`, step: createRawStep('DELAY', { ms: 500 }) },
+        { label: `+ RELEASE ${last.key || 'SHIFT'}`, step: createRawStep('HOLD_RELEASE', { mode: 'RELEASE', key: last.key || 'SHIFT' }) },
+        { label: '+ Ruch myszy X+40', step: createRawStep('MOUSEMOVE', { x: 40, y: 0 }) }
+      ];
+    }
+
+    if (last.type === 'STRING') {
+      return [
+        { label: '+ Klawisz ENTER', step: createRawStep('ENTER') },
+        { label: '+ Klawisz TAB', step: createRawStep('HOTKEY', { mods: [], key: 'TAB' }) },
+        { label: '+ UAC (Ctrl+Shift+Enter)', step: createRawStep('HOTKEY', { mods: ['CTRL', 'SHIFT'], key: 'ENTER' }) }
+      ];
+    }
+
+    if (last.type === 'DELAY') {
+      return [
+        { label: '+ Wolny tekst (40 ms)', step: createRawStep('STRING_DELAY', { delay: SAFE_MIN_MS, text: 'Test Flipper Zero', pressEnter: true }) },
+        { label: '+ Tekst + Enter', step: createRawStep('STRINGLN', { text: 'echo OK' }) },
+        { label: '+ Skrót klawiszowy', step: createRawStep('HOTKEY', { mods: ['GUI'], key: 'r' }) },
+        { label: '+ Klawisz ENTER', step: createRawStep('ENTER') }
+      ];
+    }
+
+    if (last.type === 'SMART_RUN_APP') {
+      const appLow = String(last.app || '').toLowerCase();
+      if (/notepad|textedit|gedit|code/.test(appLow)) {
+        return [
+          { label: '+ Wolny tekst (40 ms)', step: createRawStep('STRING_DELAY', { delay: SAFE_MIN_MS, text: 'Wpisano przez Flipper Zero (by Mecepy Studio)', pressEnter: true }) },
+          { label: '+ Wklej ze schowka', step: createRawStep('SMART_CLIPBOARD', { text: 'Dlugi tekst ze schowka', pasteNow: true }) },
+          { label: '+ Okno komunikatu', step: createRawStep('SMART_POPUP', { title: 'Gotowe', message: 'Tekst zostal wpisany!' }) }
+        ];
+      }
+      return [
+        { label: '+ Wpisz komendę + Enter', step: createRawStep('STRINGLN', { text: 'hostname' }) },
+        { label: '+ Maksymalizuj okno', step: createRawStep('SMART_WINDOW', { action: 'maximize' }) },
+        { label: '+ Okno komunikatu', step: createRawStep('SMART_POPUP', { title: 'Gotowe', message: 'Program uruchomiony.' }) }
+      ];
+    }
+
+    if (last.type === 'MOUSEMOVE' || last.type === 'MOUSEACTION') {
+      return [
+        { label: '+ Kliknij lewym (LEFTCLICK)', step: createRawStep('MOUSEACTION', { action: 'LEFTCLICK' }) },
+        { label: '+ DELAY 500 ms', step: createRawStep('DELAY', { ms: 500 }) },
+        { label: '+ Ruch powrotny', step: createRawStep('MOUSEMOVE', { x: -(Number(last.x) || 24), y: -(Number(last.y) || 0) }) },
+        { label: '+ Czekaj na OK', step: createRawStep('WAIT_FOR_BUTTON_PRESS') }
+      ];
+    }
+
+    if (last.type === 'MEDIA') {
+      return [
+        { label: '+ Czekaj na OK', step: createRawStep('WAIT_FOR_BUTTON_PRESS') },
+        { label: '+ Głośniej (VOLUME_UP)', step: createRawStep('MEDIA', { mediaKey: 'VOLUME_UP' }) },
+        { label: '+ Następny utwór', step: createRawStep('MEDIA', { mediaKey: 'NEXT_TRACK' }) }
+      ];
+    }
+
+    return [
+      { label: '+ DELAY 500 ms', step: createRawStep('DELAY', { ms: 500 }) },
+      { label: '+ Okno komunikatu (Popup)', step: createRawStep('SMART_POPUP', { title: 'MECEPY BadUSB', message: 'Skrypt zakonczony!' }) },
+      { label: '+ Czekaj na OK (WAIT)', step: createRawStep('WAIT_FOR_BUTTON_PRESS') },
+      { label: '+ Zablokuj ekran', step: createRawStep('SMART_SYSTEM', { action: 'lock' }) }
+    ];
+  }
+
+  // =========================================================================
+  // 11. PROFILE CZASOWE (KALIBRACJA CAŁEGO SKRYPTU JEDNYM KLIKNIĘCIEM)
+  // =========================================================================
+  function applyTimingPreset(state, presetId) {
+    if (!state) return { ok: false, message: 'Brak stanu projektu.' };
+    const h = state.header || (state.header = {});
+    const steps = Array.isArray(state.steps) ? state.steps : [];
+    let touched = 0;
+
+    if (presetId === 'fast') {
+      h.initDelay = '700';
+      h.defaultDelay = '';
+      steps.forEach((st) => {
+        if (st.type === 'DELAY' && Number(st.ms) > 400) {
+          st.ms = Math.max(300, Math.round(Number(st.ms) * 0.75 / 50) * 50);
+          touched += 1;
+        }
+        if (st.type === 'STRING_DELAY') { st.delay = SAFE_MIN_MS; touched += 1; }
+        if (st.type === 'DEFAULT_STRING_DELAY') { st.ms = SAFE_MIN_MS; touched += 1; }
+        if (typeof st.waitMs === 'number') {
+          st.waitMs = Math.max(500, Math.round(st.waitMs * 0.8 / 50) * 50);
+          touched += 1;
+        }
+      });
+      return { ok: true, label: 'Szybki USB', message: `Zastosowano profil „Szybki USB” (start 700 ms, min. ${SAFE_MIN_MS} ms · zaktualizowano ${touched} pól).` };
+    }
+
+    if (presetId === 'ble') {
+      const curInit = clampInt(h.initDelay, 0, 30000, 1000);
+      h.initDelay = String(Math.max(1500, Math.round((curInit * 1.4) / 100) * 100));
+      const curDef = clampInt(h.defaultDelay, 0, 5000, 0);
+      h.defaultDelay = String(Math.max(50, curDef));
+
+      steps.forEach((st) => {
+        if (st.type === 'DELAY') {
+          st.ms = Math.min(30000, Math.max(250, Math.round((Number(st.ms) || 400) * 1.5 / 50) * 50));
+          touched += 1;
+        }
+        if (st.type === 'STRING_DELAY') {
+          st.delay = Math.max(55, Math.round((Number(st.delay) || SAFE_MIN_MS) * 1.35));
+          touched += 1;
+        }
+        if (st.type === 'DEFAULT_STRING_DELAY') {
+          st.ms = Math.max(55, Number(st.ms) || 55);
+          touched += 1;
+        }
+        if (typeof st.waitMs === 'number') {
+          st.waitMs = Math.min(30000, Math.max(950, Math.round((st.waitMs * 1.5) / 50) * 50));
+          touched += 1;
+        }
+        if (st.opts) {
+          if (st.opts.delayBefore > 0) st.opts.delayBefore = Math.round((st.opts.delayBefore * 1.5) / 50) * 50;
+          if (st.opts.delayAfter > 0) st.opts.delayAfter = Math.round((st.opts.delayAfter * 1.5) / 50) * 50;
+          if (st.opts.charDelay > 0) st.opts.charDelay = Math.max(55, st.opts.charDelay);
+        }
+      });
+      return { ok: true, label: 'Bluetooth / Starszy PC', message: `Zastosowano profil „Bluetooth 1.5×” (start ${h.initDelay} ms, DEFAULT_DELAY ${h.defaultDelay} ms, tempo ≥55 ms).` };
+    }
+
+    // Domyślny: 'safe' (Bezpieczny 40ms+)
+    const curInit = clampInt(h.initDelay, 0, 30000, 0);
+    h.initDelay = String(Math.max(1000, curInit));
+    if (h.defaultDelay && clampInt(h.defaultDelay, 0, 5000, 0) < SAFE_MIN_MS) {
+      h.defaultDelay = String(SAFE_MIN_MS);
+    }
+    steps.forEach((st) => {
+      if (st.type === 'DELAY' && Number(st.ms) > 0 && Number(st.ms) < SAFE_MIN_MS) {
+        st.ms = SAFE_MIN_MS;
+        touched += 1;
+      }
+      if (st.type === 'STRING_DELAY' && Number(st.delay) < SAFE_MIN_MS) {
+        st.delay = SAFE_MIN_MS;
+        touched += 1;
+      }
+      if (st.type === 'DEFAULT_STRING_DELAY' && Number(st.ms) < SAFE_MIN_MS) {
+        st.ms = SAFE_MIN_MS;
+        touched += 1;
+      }
+      if (typeof st.waitMs === 'number' && st.waitMs < 800) {
+        st.waitMs = 850;
+        touched += 1;
+      }
+      if (st.opts && st.opts.charDelay > 0 && st.opts.charDelay < SAFE_MIN_MS) {
+        st.opts.charDelay = SAFE_MIN_MS;
+        touched += 1;
+      }
+    });
+    return { ok: true, label: 'Bezpieczny (40ms+)', message: `Skalibrowano skrypt pod bezpieczny profil 40 ms+ (start ${h.initDelay} ms · korekt: ${touched}).` };
+  }
+
+  // =========================================================================
+  // 12. KREATOR CELU (QUICK WIZARD — 6 GOTOWYCH SCENARIUSZY)
+  // =========================================================================
+  const WIZARD_SCENARIOS = Object.freeze([
+    {
+      id: 'url_popup',
+      icon: 'globe',
+      title: 'Otwórz stronę + komunikat',
+      desc: 'Uruchamia wybrany adres WWW i wyświetla potwierdzenie na ekranie.',
+      fields: [
+        { key: 'url', label: 'Adres strony (URL)', placeholder: 'https://mecepy.github.io/', def: 'https://mecepy.github.io/' },
+        { key: 'msg', label: 'Treść komunikatu końcowego', placeholder: 'Strona zostala otwarta!', def: 'Strona zostala otwarta przez Flipper Zero!' }
+      ]
+    },
+    {
+      id: 'ps_cmd',
+      icon: 'terminal',
+      title: 'Polecenie w konsoli (PS / Terminal)',
+      desc: 'Otwiera konsolę i wykonuje Twoje polecenie z bezpiecznym opóźnieniem.',
+      fields: [
+        { key: 'cmd', label: 'Polecenie do wykonania', placeholder: 'ipconfig /all', def: 'hostname; Get-Date' },
+        { key: 'admin', label: 'Tryb (normal / admin)', placeholder: 'normal', def: 'normal' }
+      ]
+    },
+    {
+      id: 'create_note',
+      icon: 'filePlus',
+      title: 'Utwórz i otwórz plik na Pulpicie',
+      desc: 'Zapisuje notatkę w UTF-8 na Pulpicie i od razu otwiera ją na ekranie.',
+      fields: [
+        { key: 'fname', label: 'Nazwa pliku', placeholder: 'notatka.txt', def: 'flipper_info.txt' },
+        { key: 'body', label: 'Zawartość pliku', placeholder: 'Czesc z Flipper Zero!', def: 'Wygenerowano w MECEPY BadUSB Studio v4.0!' }
+      ]
+    },
+    {
+      id: 'bt_remote',
+      icon: 'bluetooth',
+      title: 'Pilot multimedialny Bluetooth',
+      desc: 'Konfiguruje nagłówek BT_ID i sterowanie muzyką przyciskiem OK Flippera.',
+      fields: [
+        { key: 'btName', label: 'Nazwa pilota Bluetooth', placeholder: 'Flipper Remote', def: 'Flipper Media Remote' },
+        { key: 'volSteps', label: 'Liczba kroków podgłośnienia (1-15)', placeholder: '5', def: '5' }
+      ]
+    },
+    {
+      id: 'auto_form',
+      icon: 'keyLogin',
+      title: 'Automatyczny formularz (Login + TAB)',
+      desc: 'Wpisuje dwa pola oddzielone TAB i zatwierdza Enterem (tempo 40 ms).',
+      fields: [
+        { key: 'f1', label: 'Pole 1 (np. login / e-mail)', placeholder: 'user@example.com', def: 'uzytkownik@example.com' },
+        { key: 'f2', label: 'Pole 2 (np. hasło / kod)', placeholder: 'Haslo123', def: 'MojeHaslo123' }
+      ]
+    },
+    {
+      id: 'sys_diag',
+      icon: 'activity',
+      title: 'Raport diagnostyczny PC na Pulpit',
+      desc: 'Zbiera stan sieci/systemu do pliku raport_pc.txt i pokazuje Popup.',
+      fields: [
+        { key: 'mode', label: 'Zakres (network / basic / storage / processes)', placeholder: 'network', def: 'network' },
+        { key: 'title', label: 'Tytuł komunikatu', placeholder: 'Raport PC gotowy', def: 'Diagnostyka zakonczona' }
+      ]
+    }
+  ]);
+
+  function buildWizardScript(scenarioId, params = {}, os = 'windows') {
+    const p = params || {};
+    const out = { filename: 'wizard_payload', headerPatch: null, steps: [] };
+
+    switch (scenarioId) {
+      case 'url_popup':
+        out.filename = 'otworz_strone';
+        out.steps = [
+          createRawStep('SMART_OPEN_URL', { url: p.url || 'https://mecepy.github.io/', browser: 'default', incognito: false, waitMs: 800 }),
+          createRawStep('SMART_POPUP', { title: 'MECEPY BadUSB', message: p.msg || 'Strona zostala otwarta!', iconType: 'info' })
+        ];
+        break;
+
+      case 'ps_cmd':
+        out.filename = 'konsola_cmd';
+        out.steps = [
+          createRawStep('SMART_SHELL_CMD', {
+            shell: os === 'windows' ? 'powershell' : 'terminal',
+            command: p.cmd || (os === 'windows' ? 'hostname; Get-Date' : 'uname -a && date'),
+            asAdmin: String(p.admin || '').toLowerCase() === 'admin',
+            keepOpen: true,
+            minimized: false,
+            waitMs: 950
+          })
+        ];
+        break;
+
+      case 'create_note': {
+        const cleanFile = String(p.fname || 'flipper_info.txt').trim() || 'flipper_info.txt';
+        const fullPath = os === 'windows' ? `%USERPROFILE%\\Desktop\\${cleanFile}` : `~/Desktop/${cleanFile}`;
+        out.filename = sanitizeFilename(cleanFile);
+        out.steps = [
+          createRawStep('SMART_CREATE_FILE', {
+            path: fullPath,
+            content: p.body || 'Wygenerowano w MECEPY BadUSB Studio v4.0!',
+            openAfter: true,
+            waitMs: 700
+          })
+        ];
+        break;
+      }
+
+      case 'bt_remote': {
+        const vol = clampInt(p.volSteps, 1, 15, 5);
+        out.filename = 'pilot_bluetooth';
+        out.headerPatch = {
+          mode: 'bt',
+          btCmd: 'BT_ID',
+          mac: randomMac(),
+          btName: String(p.btName || 'Flipper Media Remote').trim() || 'Flipper Media Remote',
+          initDelay: '900'
+        };
+        out.steps = [
+          createRawStep('MEDIA', { mediaKey: 'PLAY_PAUSE' }),
+          createRawStep('WAIT_FOR_BUTTON_PRESS'),
+          createRawStep('MEDIA', { mediaKey: 'VOLUME_UP', opts: { repeat: vol, delayAfter: 100 } }),
+          createRawStep('WAIT_FOR_BUTTON_PRESS'),
+          createRawStep('MEDIA', { mediaKey: 'NEXT_TRACK' })
+        ];
+        break;
+      }
+
+      case 'auto_form':
+        out.filename = 'auto_formularz';
+        out.steps = [
+          createRawStep('SMART_AUTO_LOGIN', {
+            field1: p.f1 || 'uzytkownik@example.com',
+            field2: p.f2 || 'MojeHaslo123',
+            tabCount: 1,
+            stepDelay: 180,
+            pressEnter: true,
+            opts: { charDelay: SAFE_MIN_MS }
+          })
+        ];
+        break;
+
+      case 'sys_diag': {
+        const modeRaw = String(p.mode || 'network').trim().toLowerCase();
+        const mode = ['basic', 'network', 'storage', 'processes'].includes(modeRaw) ? modeRaw : 'network';
+        out.filename = `raport_${mode}`;
+        out.steps = [
+          createRawStep('SMART_NET_DIAG', { mode, saveToFile: true }),
+          createRawStep('SMART_POPUP', { title: p.title || 'Diagnostyka zakonczona', message: 'Raport zapisano w pliku raport_pc.txt na Pulpicie.', iconType: 'info' })
+        ];
+        break;
+      }
+
+      default:
+        out.steps = [createRawStep('REM', { text: 'Pusty scenariusz kreatora' })];
+    }
+
+    return out;
+  }
+
+  // =========================================================================
+  // 13. WŁASNE MAKRA UŻYTKOWNIKA (LOCALSTORAGE)
+  // =========================================================================
+  function listCustomMacros() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(CUSTOM_MACROS_KEY) || '[]');
+      return Array.isArray(raw) ? raw : [];
+    } catch (_e) {
+      return [];
+    }
+  }
+
+  function saveCustomMacro(title, steps, os = 'windows') {
+    const cleanTitle = String(title || '').trim().slice(0, 48);
+    if (!cleanTitle || !Array.isArray(steps) || steps.length === 0) {
+      return { ok: false, macros: listCustomMacros() };
+    }
+
+    const cleanSteps = steps.map((st) => {
+      const copy = JSON.parse(JSON.stringify(st));
+      delete copy.id;
+      return copy;
+    });
+
+    const macros = listCustomMacros();
+    const entry = {
+      id: `cm_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+      title: cleanTitle,
+      os,
+      savedAt: new Date().toISOString(),
+      steps: cleanSteps
+    };
+
+    const existing = macros.findIndex((m) => m.title.toLowerCase() === cleanTitle.toLowerCase());
+    if (existing >= 0) macros[existing] = entry;
+    else macros.unshift(entry);
+
+    const capped = macros.slice(0, 30);
+    try { localStorage.setItem(CUSTOM_MACROS_KEY, JSON.stringify(capped)); } catch (_e) {}
+    return { ok: true, entry, macros: capped };
+  }
+
+  function deleteCustomMacro(macroId) {
+    const next = listCustomMacros().filter((m) => m.id !== macroId);
+    try { localStorage.setItem(CUSTOM_MACROS_KEY, JSON.stringify(next)); } catch (_e) {}
+    return next;
+  }
+
+  // =========================================================================
+  // 14. KOLOROWANIE SKŁADNI DUCKYSCRIPT
   // =========================================================================
   const HEADER_CMDS = new Set(['ID', 'BT_ID', 'BLE_ID', 'DUCKY_LANG']);
   const TIME_CMDS = new Set([
@@ -1634,7 +2461,7 @@
 
   function highlightDuckyHtml(text) {
     if (!text || !text.trim()) {
-      return '<span class="tok-rem">REM Pusty skrypt — dodaj narzędzie, blok akcji lub makro z lewego panelu</span>';
+      return '<span class="tok-rem">REM Pusty skrypt — użyj Smart Paste, Kreatora lub dodaj blok z lewej palety</span>';
     }
     const rawLines = text.replace(/\n$/, '').split('\n');
     return rawLines.map((line) => {
@@ -1661,7 +2488,7 @@
   }
 
   // =========================================================================
-  // 9. ZAAWANSOWANY SYMULATOR (PRĘDKOŚĆ 0.5x/1x/2x, PAUZA, KROK +1, WAIT OK)
+  // 15. ZAAWANSOWANY SYMULATOR (PRĘDKOŚĆ 0.5x/1x/2x, PAUZA, KROK +1, WAIT OK)
   // =========================================================================
   function createSimulator(compiled, hooks = {}) {
     let stopped = false;
@@ -1737,7 +2564,6 @@
         });
       }
 
-      // Obsługa fizycznego WAIT_FOR_BUTTON_PRESS — czeka na kliknięcie OK
       if (item.isWait && !singleStepMode) {
         waitingOk = true;
         clearPendingTimer();
@@ -1752,9 +2578,7 @@
         return;
       }
 
-      if (singleStepMode || paused) {
-        return;
-      }
+      if (singleStepMode || paused) return;
 
       let baseWaitMs = 260;
       if (item.delayMs > 0) baseWaitMs = Math.max(180, Math.min(900, Math.round(item.delayMs * 0.44)));
@@ -1778,22 +2602,16 @@
     }
 
     function togglePause() {
-      if (waitingOk) {
-        confirmWaitOk();
-      } else if (paused) {
-        resume();
-      } else {
-        pause();
-      }
+      if (waitingOk) confirmWaitOk();
+      else if (paused) resume();
+      else pause();
     }
 
     function confirmWaitOk() {
       if (stopped || !waitingOk) return;
       waitingOk = false;
       notifyState();
-      if (!paused) {
-        timerId = setTimeout(() => executeCurrentStep(false), 90);
-      }
+      if (!paused) timerId = setTimeout(() => executeCurrentStep(false), 90);
     }
 
     function stepOnce() {
@@ -1829,11 +2647,10 @@
   }
 
   // =========================================================================
-  // 10. IMPORT .TXT (DUCKYSCRIPT) ORAZ .JSON (V1 / V2 / V3)
+  // 16. IMPORT .TXT (DUCKYSCRIPT) ORAZ .JSON (V1 / V2 / V3 / V4)
   // =========================================================================
   function parseDuckyTxt(rawText, currentHeader = {}) {
-    const dane = D();
-    const mk = (type, patch) => (dane ? dane.createStepData(type, patch) : Object.assign({ type, enabled: true, opts: {} }, patch));
+    const mk = (type, patch) => createRawStep(type, patch);
 
     const header = Object.assign({
       mode: 'default',
@@ -2010,7 +2827,7 @@
   }
 
   // =========================================================================
-  // 11. EKSPORT PLIKÓW (.TXT, MULTI-OS 3×.TXT, .JSON) I SLOTY W LOCALSTORAGE
+  // 17. EKSPORT PLIKÓW (.TXT, MULTI-OS 3×.TXT, .JSON) I SLOTY W LOCALSTORAGE
   // =========================================================================
   function triggerBrowserDownload(contentStr, fullFilename, mime) {
     const normalized = String(contentStr || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
@@ -2112,6 +2929,7 @@
     STUDIO_URL,
     VISIBLE_SIGNATURE,
     WATERMARK_PREFIX,
+    WIZARD_SCENARIOS,
     isValidVidPid,
     isValidMac,
     randomVidPid,
@@ -2132,6 +2950,15 @@
     verifyWatermark,
     inspectKeyboardLayout,
     compileScript,
+    applyAutoFix,
+    applyAllAutoFixes,
+    parseSmartPaste,
+    getNextStepSuggestions,
+    applyTimingPreset,
+    buildWizardScript,
+    listCustomMacros,
+    saveCustomMacro,
+    deleteCustomMacro,
     highlightDuckyHtml,
     createSimulator,
     parseDuckyTxt,
