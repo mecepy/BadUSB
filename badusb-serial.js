@@ -1,58 +1,51 @@
 /* ==========================================================================
-   MECEPY BadUSB / BadKB Studio — Moduł Komunikacji USB (Web Serial API)
-   Plik: badusb-serial.js (Etap 6/9 v2.0 — Bezpośrednie wgrywanie skryptów
-   do /ext/badusb/, odczyt listy plików, wczytywanie i usuwanie z SD Flippera)
-   Obsługuje: Flipper Zero OFW, Momentum, Unleashed (USB CDC CLI)
-   Autor: Mecepy (https://mecepy.github.io/)
+   MECEPY BadUSB / BadKB Studio v3.0 — Klient Web Serial API (Flipper Zero)
+   Plik: badusb-serial.js (Etap 10/12 v3.0 — Komunikacja USB CDC CLI,
+   wgrywanie skryptów przez storage write_chunk, podgląd/odczyt/usuwanie z SD
+   oraz diagnostyka fizycznego Flippera: power info + storage info /ext)
+   Autor: Mecepy / by Mecepy Studio (https://mecepy.github.io/)
    Eksport globalny: window.BadUSBSerial
    ========================================================================== */
 (function () {
   'use strict';
 
-  // Identyfikatory sprzętowe USB Flipper Zero (STM32 Virtual COM Port)
-  const FLIPPER_USB_VID = 0x0483;
-  const FLIPPER_USB_PID = 0x5740;
-  const BAUD_RATE = 230400;
+  const FLIPPER_USB_VENDOR = 0x0483; // STMicroelectronics (Flipper Zero USB CDC)
+  const BAUD_RATE = 115200;
+  const CHUNK_SIZE = 1024;
   const BADUSB_DIR = '/ext/badusb';
-  const WRITE_CHUNK_SIZE = 1024;
-  const CLI_PROMPT = '>: ';
+  const PROMPT_RE = />:\s*$/;
+  const ANSI_RE = /\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])/g;
 
-  // eslint-disable-next-line no-control-regex
-  const RE_ANSI = /\x1b\[[0-9;]*[a-zA-Z]/g;
-
-  const encoder = new TextEncoder();
-  const decoder = new TextDecoder('utf-8');
+  const textEncoder = new TextEncoder();
+  const textDecoder = new TextDecoder('utf-8', { fatal: false });
 
   // =========================================================================
-  // 1. STAN POŁĄCZENIA I SUBSKRYPCJE ZDARZEŃ
+  // 1. STAN POŁĄCZENIA, BUFOR ODCZYTU I LISTENERY
   // =========================================================================
   let port = null;
   let reader = null;
   let writer = null;
-  let readingLoopActive = false;
+  let readLoopActive = false;
   let connected = false;
   let busy = false;
-  let deviceInfo = null;
+  let lastError = '';
 
-  let rxBuffer = '';
-  let pendingWaiter = null;
+  let deviceInfo = null;
+  let hwTelemetry = {
+    battery: null,
+    storage: null,
+    updatedAt: null
+  };
+  let lastSdFiles = [];
+
+  // Bufor strumienia przychodzącego z portu szeregowego
+  let rxBytes = new Uint8Array(0);
+  let rxWaiters = [];
 
   const statusListeners = new Set();
   const logListeners = new Set();
 
-  function emitStatus(extra = {}) {
-    const payload = Object.assign({
-      connected,
-      busy,
-      error: null,
-      deviceInfo
-    }, extra);
-    statusListeners.forEach((fn) => {
-      try { fn(payload); } catch (_e) {}
-    });
-  }
-
-  function emitLog(msg, level = 'info') {
+  function emitLog(msg) {
     const now = new Date();
     const ts = [
       String(now.getHours()).padStart(2, '0'),
@@ -61,7 +54,25 @@
     ].join(':');
     const line = `[${ts}] ${msg}`;
     logListeners.forEach((fn) => {
-      try { fn(line, level); } catch (_e) {}
+      try { fn(line); } catch (_e) {}
+    });
+  }
+
+  function emitStatus() {
+    const snap = {
+      connected,
+      busy,
+      error: lastError,
+      deviceInfo: deviceInfo ? Object.assign({}, deviceInfo) : null,
+      telemetry: {
+        battery: hwTelemetry.battery ? Object.assign({}, hwTelemetry.battery) : null,
+        storage: hwTelemetry.storage ? Object.assign({}, hwTelemetry.storage) : null,
+        updatedAt: hwTelemetry.updatedAt
+      },
+      sdFilesCount: lastSdFiles.length
+    };
+    statusListeners.forEach((fn) => {
+      try { fn(snap); } catch (_e) {}
     });
   }
 
@@ -76,168 +87,189 @@
   }
 
   // =========================================================================
-  // 2. SPRAWDZANIE WSPARCIA PRZEGLĄDARKI
+  // 2. SPRAWDZANIE WSPARCIA WEB SERIAL API I FORMATOWANIE
   // =========================================================================
   function isSupported() {
     if (!window.isSecureContext) {
       return {
         ok: false,
-        reason: 'Web Serial API wymaga bezpiecznego połączenia HTTPS (np. mecepy.github.io) lub localhost.'
+        reason: 'Web Serial API wymaga bezpiecznego połączenia HTTPS lub localhost.'
       };
     }
     if (!('serial' in navigator) || !navigator.serial) {
       return {
         ok: false,
-        reason: 'Twoja przeglądarka nie obsługuje Web Serial API. Użyj Chrome, Edge, Opera lub Brave na komputerze (na iOS/Android pobierz plik .txt i wgraj przez aplikację Flipper).'
+        reason: 'Twoja przeglądarka nie obsługuje Web Serial API. Użyj Chrome, Edge, Opera lub Brave na komputerze (lub pobierz plik .txt ręcznie).'
       };
     }
     return { ok: true, reason: '' };
   }
 
-  function formatCliPath(fullPath) {
-    const clean = String(fullPath || '').replace(/"/g, '');
-    return /\s/.test(clean) ? `"${clean}"` : clean;
+  function sanitizeBadUsbFilename(name) {
+    const clean = String(name || 'payload')
+      .trim()
+      .replace(/\.txt$/i, '')
+      .replace(/[^a-zA-Z0-9_\-.]/g, '_')
+      .replace(/_+/g, '_')
+      .replace(/^_+|_+$/g, '');
+    return `${clean || 'payload'}.txt`;
   }
 
-  function sanitizeSdFilename(name) {
-    let clean = String(name || 'payload.txt').trim();
-    clean = clean.replace(/[\\/:*?"<>|\r\n]/g, '_');
-    if (!/\.txt$/i.test(clean)) clean += '.txt';
-    return clean;
+  function formatSizeKiB(kib) {
+    const val = Number(kib);
+    if (!Number.isFinite(val) || val < 0) return '--';
+    if (val >= 1024 * 1024) return `${(val / (1024 * 1024)).toFixed(2)} GB`;
+    if (val >= 1024) return `${(val / 1024).toFixed(1)} MB`;
+    return `${Math.round(val)} KB`;
+  }
+
+  function stripAnsi(str) {
+    return String(str || '').replace(ANSI_RE, '');
   }
 
   // =========================================================================
-  // 3. ODCZYT STRUMIENIA RX I OCZEKIWANIE NA ZNAK ZACHĘTY / TOKEN
+  // 3. NISKOPOZIOMOWA PĘTLA ODCZYTU I WYSYŁANIA KOMEND CLI
   // =========================================================================
-  function checkPendingWaiter() {
-    if (!pendingWaiter) return;
-    const matchIdx = rxBuffer.indexOf(pendingWaiter.token);
-    if (matchIdx === -1) return;
-
-    const w = pendingWaiter;
-    pendingWaiter = null;
-    clearTimeout(w.timer);
-
-    const endIdx = matchIdx + w.token.length;
-    const captured = rxBuffer.slice(0, matchIdx);
-    rxBuffer = rxBuffer.slice(endIdx);
-    w.resolve(captured);
+  function appendRxBytes(chunk) {
+    if (!chunk || chunk.length === 0) return;
+    const merged = new Uint8Array(rxBytes.length + chunk.length);
+    merged.set(rxBytes, 0);
+    merged.set(chunk, rxBytes.length);
+    // Zabezpieczenie przed niekontrolowanym rozrostem bufora w spoczynku (maks. 256 KB)
+    if (merged.length > 262144) {
+      rxBytes = merged.slice(merged.length - 262144);
+    } else {
+      rxBytes = merged;
+    }
+    checkWaiters();
   }
 
-  function waitForToken(token, timeoutMs = 5500) {
+  function clearRxBuffer() {
+    rxBytes = new Uint8Array(0);
+  }
+
+  function checkWaiters() {
+    if (rxWaiters.length === 0) return;
+    const text = stripAnsi(textDecoder.decode(rxBytes));
+    const remaining = [];
+    for (let i = 0; i < rxWaiters.length; i++) {
+      const w = rxWaiters[i];
+      if (w.predicate(text, rxBytes)) {
+        clearTimeout(w.timer);
+        w.resolve({ text, bytes: rxBytes });
+      } else {
+        remaining.push(w);
+      }
+    }
+    rxWaiters = remaining;
+  }
+
+  function rejectAllWaiters(err) {
+    const list = rxWaiters.slice();
+    rxWaiters = [];
+    list.forEach((w) => {
+      clearTimeout(w.timer);
+      w.reject(err);
+    });
+  }
+
+  function waitFor(predicate, timeoutMs = 4500, label = 'odpowiedź Flippera') {
+    const existingText = stripAnsi(textDecoder.decode(rxBytes));
+    if (predicate(existingText, rxBytes)) {
+      return Promise.resolve({ text: existingText, bytes: rxBytes });
+    }
     return new Promise((resolve, reject) => {
-      if (!connected) {
-        reject(new Error('Urządzenie zostało rozłączone.'));
-        return;
-      }
-
-      const existingIdx = rxBuffer.indexOf(token);
-      if (existingIdx !== -1) {
-        const captured = rxBuffer.slice(0, existingIdx);
-        rxBuffer = rxBuffer.slice(existingIdx + token.length);
-        resolve(captured);
-        return;
-      }
-
-      if (pendingWaiter) {
-        clearTimeout(pendingWaiter.timer);
-        pendingWaiter.reject(new Error('Przerwano poprzednie oczekiwanie na odpowiedź CLI.'));
-        pendingWaiter = null;
-      }
-
-      const timer = setTimeout(() => {
-        if (pendingWaiter && pendingWaiter.timer === timer) {
-          pendingWaiter = null;
-          reject(new Error(`Przekroczono czas oczekiwania na odpowiedź Flippera (${timeoutMs} ms). Sprawdź, czy na Flipperze nie jest otwarta aplikacja blokująca CLI.`));
-        }
-      }, timeoutMs);
-
-      pendingWaiter = { token, resolve, reject, timer };
+      const entry = {
+        predicate,
+        resolve,
+        reject,
+        timer: setTimeout(() => {
+          rxWaiters = rxWaiters.filter((x) => x !== entry);
+          reject(new Error(`Przekroczono czas oczekiwania na ${label}.`));
+        }, timeoutMs)
+      };
+      rxWaiters.push(entry);
     });
   }
 
   async function startReadLoop() {
-    if (!port || !port.readable || readingLoopActive) return;
-    readingLoopActive = true;
+    if (!port || !port.readable) return;
+    readLoopActive = true;
+    reader = port.readable.getReader();
 
     try {
-      reader = port.readable.getReader();
-      while (readingLoopActive) {
+      while (readLoopActive) {
         const { value, done } = await reader.read();
         if (done) break;
-        if (value && value.byteLength > 0) {
-          const textChunk = decoder.decode(value, { stream: true }).replace(RE_ANSI, '');
-          rxBuffer += textChunk;
-          // Zabezpieczenie przed przepełnieniem bufora przy długim stanie bezczynności
-          if (rxBuffer.length > 512 * 1024) {
-            rxBuffer = rxBuffer.slice(-256 * 1024);
-          }
-          checkPendingWaiter();
+        if (value && value.length > 0) {
+          appendRxBytes(value);
         }
       }
     } catch (err) {
-      if (connected) {
-        emitLog(`Przerwano odczyt USB: ${err && err.message ? err.message : String(err)}`, 'err');
+      if (connected && readLoopActive) {
+        lastError = 'Utracono połączenie z portem USB Flippera.';
+        emitLog(`Błąd odczytu USB: ${err && err.message ? err.message : 'rozłączono'}`);
+        await cleanupConnection(false);
       }
     } finally {
-      readingLoopActive = false;
       try {
-        if (reader) {
-          reader.releaseLock();
-          reader = null;
-        }
+        if (reader) reader.releaseLock();
       } catch (_e) {}
+      reader = null;
     }
   }
 
   async function writeRawBytes(uint8) {
-    if (!port || !port.writable) {
-      throw new Error('Port USB nie jest gotowy do zapisu.');
-    }
-    writer = port.writable.getWriter();
-    try {
-      await writer.write(uint8);
-    } finally {
-      try { writer.releaseLock(); } catch (_e) {}
-      writer = null;
-    }
+    if (!writer) throw new Error('Port USB nie jest gotowy do zapisu.');
+    await writer.write(uint8);
   }
 
-  async function writeText(str) {
-    await writeRawBytes(encoder.encode(str));
+  async function sendCliCommand(cmd, timeoutMs = 5000) {
+    if (!connected || !writer) {
+      throw new Error('Flipper Zero nie jest połączony po USB.');
+    }
+
+    clearRxBuffer();
+    const payload = `${cmd}\r\n`;
+    await writeRawBytes(textEncoder.encode(payload));
+
+    const res = await waitFor((txt) => PROMPT_RE.test(txt), timeoutMs, `komendę "${cmd}"`);
+    const cleaned = extractCommandOutput(res.text, cmd);
+    clearRxBuffer();
+    return cleaned;
   }
 
-  function stripEchoedCommand(rawResp, sentCmd) {
-    let text = String(rawResp || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
-    const firstNl = text.indexOf('\n');
-    if (firstNl !== -1) {
-      const firstLine = text.slice(0, firstNl).trim();
-      if (firstLine === sentCmd.trim() || firstLine.endsWith(sentCmd.trim())) {
-        text = text.slice(firstNl + 1);
+  function extractCommandOutput(rawText, sentCmd) {
+    let txt = String(rawText || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+    // Usuń końcowy prompt `>:`
+    txt = txt.replace(/\n?>:\s*$/, '');
+    // Usuń echo wysłanej komendy w pierwszej linii
+    const lines = txt.split('\n');
+    if (lines.length > 0 && sentCmd) {
+      const firstTrim = lines[0].trim();
+      const cmdTrim = sentCmd.trim();
+      if (firstTrim === cmdTrim || firstTrim.endsWith(cmdTrim)) {
+        lines.shift();
       }
     }
-    return text.replace(/\n+$/, '');
+    return lines.join('\n').trim();
   }
 
-  async function sendCliCommand(cmd, timeoutMs = 6000) {
-    if (!connected || !port) {
-      throw new Error('Najpierw połącz Flipper Zero po kablu USB.');
+  async function withBusyLock(taskFn) {
+    if (!connected) {
+      throw new Error('Najpierw połącz Flipper Zero kablem USB-C.');
     }
-    rxBuffer = '';
-    const waitPromise = waitForToken(CLI_PROMPT, timeoutMs);
-    await writeText(`${cmd}\r\n`);
-    const raw = await waitPromise;
-    return stripEchoedCommand(raw, cmd);
-  }
-
-  async function withLock(taskFn) {
     if (busy) {
-      throw new Error('Trwa inna operacja USB — zaczekaj chwilę.');
+      throw new Error('Trwa inna operacja USB — poczekaj chwilę.');
     }
     busy = true;
+    lastError = '';
     emitStatus();
     try {
       return await taskFn();
+    } catch (err) {
+      lastError = err && err.message ? err.message : 'Błąd transmisji USB.';
+      throw err;
     } finally {
       busy = false;
       emitStatus();
@@ -245,314 +277,509 @@
   }
 
   // =========================================================================
-  // 4. POŁĄCZENIE I ROZŁĄCZENIE Z FLIPPER ZERO
+  // 4. PARSERY: device_info, power info, storage info /ext, storage list
   // =========================================================================
-  function parseDeviceInfo(rawText) {
-    const info = {
-      name: 'Flipper Zero',
-      firmware: 'OFW / BadKB',
-      version: '',
-      hardware: ''
-    };
-    const lines = String(rawText || '').split('\n');
+  function parseKeyValueLines(raw) {
     const map = Object.create(null);
-
-    lines.forEach((ln) => {
-      const idx = ln.indexOf(':');
-      if (idx === -1) return;
-      const k = ln.slice(0, idx).trim().toLowerCase();
-      const v = ln.slice(idx + 1).trim();
-      if (k) map[k] = v;
-    });
-
-    if (map.hardware_name) info.name = map.hardware_name;
-    if (map.firmware_origin_fork) info.firmware = map.firmware_origin_fork;
-    if (map.firmware_version) info.version = map.firmware_version;
-    else if (map.firmware_branch) info.version = map.firmware_branch;
-    if (map.hardware_model) info.hardware = map.hardware_model;
-
-    return info;
-  }
-
-  async function connect(options = {}) {
-    const sup = isSupported();
-    if (!sup.ok) {
-      emitLog(sup.reason, 'err');
-      throw new Error(sup.reason);
-    }
-
-    if (connected) {
-      return deviceInfo;
-    }
-
-    return withLock(async () => {
-      try {
-        emitLog('Otwieranie okna wyboru portu USB Flipper Zero...');
-        const reqOpts = options.anyPort
-          ? {}
-          : { filters: [{ usbVendorId: FLIPPER_USB_VID, usbProductId: FLIPPER_USB_PID }] };
-
-        port = await navigator.serial.requestPort(reqOpts);
-      } catch (err) {
-        if (err && err.name === 'NotFoundError') {
-          emitLog('Anulowano wybór portu USB.');
-          throw new Error('Nie wybrano urządzenia Flipper Zero.');
-        }
-        throw err;
-      }
-
-      try {
-        await port.open({ baudRate: BAUD_RATE });
-      } catch (err) {
-        port = null;
-        const msg = 'Nie udało się otworzyć portu USB. Zamknij qFlipper, Flipper Lab lub inne karty korzystające z Flippera i spróbuj ponownie.';
-        emitLog(msg, 'err');
-        emitStatus({ error: msg });
-        throw new Error(msg);
-      }
-
-      connected = true;
-      rxBuffer = '';
-      startReadLoop();
-
-      // Wywołanie znaku zachęty CLI (Flipper odpowiada >: )
-      try {
-        emitLog('Synchronizacja konsoli Flipper CLI...');
-        // Mała pauza na ewentualny baner powitalny po otwarciu CDC
-        await new Promise((r) => setTimeout(r, 180));
-        if (!rxBuffer.includes(CLI_PROMPT)) {
-          const pWait = waitForToken(CLI_PROMPT, 4500);
-          await writeText('\r\n');
-          await pWait;
-        } else {
-          rxBuffer = '';
-        }
-
-        const rawInfo = await sendCliCommand('device_info', 5500);
-        deviceInfo = parseDeviceInfo(rawInfo);
-        emitLog(`Połączono z: ${deviceInfo.name} (${deviceInfo.firmware}${deviceInfo.version ? ' ' + deviceInfo.version : ''})`, 'ok');
-        emitStatus();
-        return deviceInfo;
-      } catch (err) {
-        await forceCloseInternal();
-        const msg = err && err.message ? err.message : 'Brak odpowiedzi CLI z Flipper Zero.';
-        emitLog(msg, 'err');
-        emitStatus({ error: msg });
-        throw new Error(msg);
+    String(raw || '').split(/\r?\n/).forEach((ln) => {
+      const m = ln.match(/^\s*([a-zA-Z0-9_.\- /]+?)\s*:\s*(.+?)\s*$/);
+      if (m) {
+        const k = m[1].trim().toLowerCase().replace(/\s+/g, '_');
+        map[k] = m[2].trim();
       }
     });
+    return map;
   }
 
-  async function forceCloseInternal() {
-    readingLoopActive = false;
+  function parseDeviceInfo(raw) {
+    const kv = parseKeyValueLines(raw);
+    const name = kv.hardware_name || kv.name || 'Flipper Zero';
+    const origin = kv.firmware_origin_fork || kv.firmware_origin || 'Official';
+    const ver = kv.firmware_version || kv.firmware_branch || '';
+    const commit = kv.firmware_commit || '';
+    const model = kv.hardware_model || 'Flipper Zero';
+
+    return {
+      name,
+      firmware: origin,
+      version: ver || commit || 'CLI',
+      model,
+      raw: kv
+    };
+  }
+
+  function parsePowerInfo(raw) {
+    const kv = parseKeyValueLines(raw);
+
+    const pickNum = (...keys) => {
+      for (let i = 0; i < keys.length; i++) {
+        const v = kv[keys[i]];
+        if (v != null) {
+          const m = String(v).match(/-?\d+(?:\.\d+)?/);
+          if (m) return Number(m[0]);
+        }
+      }
+      return null;
+    };
+
+    const pickStr = (...keys) => {
+      for (let i = 0; i < keys.length; i++) {
+        if (kv[keys[i]]) return kv[keys[i]];
+      }
+      return '';
+    };
+
+    const charge = pickNum('charge_level', 'charge', 'battery_charge', 'battery_level');
+    const voltageMv = pickNum('battery_voltage', 'voltage', 'vbat');
+    const currentMa = pickNum('battery_current', 'current', 'ibat');
+    const tempC = pickNum('battery_temp', 'temperature', 'temp');
+    const healthPct = pickNum('battery_health', 'health');
+    const capRemain = pickNum('capacity_remain', 'remaining_capacity');
+    const capFull = pickNum('capacity_full', 'full_capacity');
+    const stateRaw = pickStr('charge_state', 'state', 'status').toLowerCase();
+
+    let stateLabel = 'Rozładowywanie';
+    let charging = false;
+    if (stateRaw.includes('charged') || stateRaw.includes('full')) {
+      stateLabel = 'Naładowana';
+      charging = false;
+    } else if (stateRaw.includes('charg')) {
+      stateLabel = 'Ładowanie USB';
+      charging = true;
+    } else if (stateRaw) {
+      stateLabel = stateRaw;
+    }
+
+    if (charge === null && voltageMv === null) return null;
+
+    return {
+      charge: charge !== null ? Math.max(0, Math.min(100, Math.round(charge))) : null,
+      charging,
+      state: stateRaw || 'unknown',
+      stateLabel,
+      voltageMv,
+      currentMa,
+      tempC,
+      healthPct,
+      capRemain,
+      capFull
+    };
+  }
+
+  function parseStorageInfo(raw) {
+    const text = String(raw || '');
+    if (!text.trim() || /storage error|not mounted|no sd/i.test(text)) {
+      return {
+        mounted: false,
+        label: 'Brak karty SD',
+        fsType: 'N/D',
+        totalKiB: 0,
+        freeKiB: 0,
+        usedKiB: 0,
+        usedPct: 0,
+        totalLabel: '0 MB',
+        freeLabel: '0 MB'
+      };
+    }
+
+    const kv = parseKeyValueLines(text);
+    const label = kv.label || 'microSD';
+    const fsType = kv.type || kv.filesystem || 'FAT32';
+
+    const toKiB = (numStr, unitStr) => {
+      const n = Number(numStr);
+      if (!Number.isFinite(n)) return null;
+      const u = String(unitStr || 'kib').toLowerCase();
+      if (u.startsWith('g')) return n * 1024 * 1024;
+      if (u.startsWith('m')) return n * 1024;
+      if (u.startsWith('k')) return n;
+      if (u === 'b') return n / 1024;
+      return n;
+    };
+
+    let totalKiB = null;
+    let freeKiB = null;
+
+    // Wariant 1 (standard Flipper CLI): "15200256KiB total" i "12345678KiB free"
+    const mTotal1 = text.match(/(\d+(?:\.\d+)?)\s*([KMG]?i?B)\s+total/i);
+    const mFree1 = text.match(/(\d+(?:\.\d+)?)\s*([KMG]?i?B)\s+free/i);
+    if (mTotal1) totalKiB = toKiB(mTotal1[1], mTotal1[2]);
+    if (mFree1) freeKiB = toKiB(mFree1[1], mFree1[2]);
+
+    // Wariant 2 (key: value): "Total: 15200256 KiB" / "Free: 12345678 KiB"
+    if (totalKiB === null && kv.total) {
+      const m = kv.total.match(/(\d+(?:\.\d+)?)\s*([KMG]?i?B)?/i);
+      if (m) totalKiB = toKiB(m[1], m[2] || 'KiB');
+    }
+    if (freeKiB === null && kv.free) {
+      const m = kv.free.match(/(\d+(?:\.\d+)?)\s*([KMG]?i?B)?/i);
+      if (m) freeKiB = toKiB(m[1], m[2] || 'KiB');
+    }
+
+    if (totalKiB === null || freeKiB === null || totalKiB <= 0) {
+      return null;
+    }
+
+    const usedKiB = Math.max(0, totalKiB - freeKiB);
+    const usedPct = Math.max(0, Math.min(100, Math.round((usedKiB / totalKiB) * 100)));
+
+    return {
+      mounted: true,
+      label,
+      fsType,
+      totalKiB,
+      freeKiB,
+      usedKiB,
+      usedPct,
+      totalLabel: formatSizeKiB(totalKiB),
+      freeLabel: formatSizeKiB(freeKiB),
+      usedLabel: formatSizeKiB(usedKiB)
+    };
+  }
+
+  function parseStorageList(raw) {
+    const files = [];
+    String(raw || '').split(/\r?\n/).forEach((ln) => {
+      const trimmed = ln.trim();
+      if (!trimmed || /^empty$/i.test(trimmed) || /^storage error/i.test(trimmed)) return;
+      // Format Flippera: "[F] payload.txt 1234b" lub "[F] moj plik.txt 512b"
+      const m = trimmed.match(/^\[F\]\s+(.+?)\s+(\d+)b?$/i);
+      if (m) {
+        const name = m[1].trim();
+        const size = parseInt(m[2], 10) || 0;
+        files.push({
+          name,
+          path: `${BADUSB_DIR}/${name}`,
+          size
+        });
+      }
+    });
+    files.sort((a, b) => a.name.localeCompare(b.name, 'pl', { sensitivity: 'base' }));
+    return files;
+  }
+
+  // =========================================================================
+  // 5. POŁĄCZENIE, ROZŁĄCZENIE I DIAGNOSTYKA SPRZĘTOWA
+  // =========================================================================
+  async function cleanupConnection(closePort = true) {
+    readLoopActive = false;
     connected = false;
-    deviceInfo = null;
-
-    if (pendingWaiter) {
-      clearTimeout(pendingWaiter.timer);
-      pendingWaiter.reject(new Error('Połączenie USB zostało zamknięte.'));
-      pendingWaiter = null;
-    }
+    busy = false;
+    rejectAllWaiters(new Error('Połączenie USB zostało zamknięte.'));
 
     try {
       if (reader) {
         await reader.cancel();
-        reader.releaseLock();
-        reader = null;
       }
     } catch (_e) {}
 
     try {
       if (writer) {
         writer.releaseLock();
-        writer = null;
       }
     } catch (_e) {}
+    writer = null;
 
-    try {
-      if (port) {
+    if (closePort && port) {
+      try {
         await port.close();
-      }
-    } catch (_e) {}
+      } catch (_e) {}
+    }
 
     port = null;
-    rxBuffer = '';
+    deviceInfo = null;
+    hwTelemetry = { battery: null, storage: null, updatedAt: null };
+    lastSdFiles = [];
+    clearRxBuffer();
     emitStatus();
   }
 
-  async function disconnect() {
-    if (!port && !connected) return;
-    emitLog('Rozłączanie Flipper Zero...');
-    await forceCloseInternal();
-    emitLog('Rozłączono port USB.');
+  async function readHwTelemetryInternal() {
+    let bat = null;
+    let stor = null;
+
+    try {
+      const pRaw = await sendCliCommand('power info', 4000);
+      bat = parsePowerInfo(pRaw);
+      if (bat) {
+        emitLog(`Bateria: ${bat.charge != null ? bat.charge + '%' : '--'} (${bat.stateLabel}${bat.voltageMv ? ', ' + (bat.voltageMv / 1000).toFixed(2) + 'V' : ''})`);
+      }
+    } catch (e) {
+      emitLog(`Ostrzeżenie power info: ${e.message}`);
+    }
+
+    try {
+      const sRaw = await sendCliCommand('storage info /ext', 4000);
+      stor = parseStorageInfo(sRaw);
+      if (stor) {
+        emitLog(stor.mounted
+          ? `microSD (${stor.fsType}): wolne ${stor.freeLabel} / ${stor.totalLabel} (zajęte ${stor.usedPct}%)`
+          : 'microSD: brak zamontowanej karty SD.');
+      }
+    } catch (e) {
+      emitLog(`Ostrzeżenie storage info /ext: ${e.message}`);
+    }
+
+    hwTelemetry = {
+      battery: bat,
+      storage: stor,
+      updatedAt: new Date().toISOString()
+    };
+
+    if (deviceInfo) {
+      deviceInfo.battery = bat;
+      deviceInfo.storage = stor;
+    }
+
+    emitStatus();
+    return hwTelemetry;
   }
 
-  // Reakcja na fizyczne wyjęcie kabla USB-C
-  if ('serial' in navigator && navigator.serial && typeof navigator.serial.addEventListener === 'function') {
+  async function connect() {
+    const sup = isSupported();
+    if (!sup.ok) throw new Error(sup.reason);
+
+    if (connected) await disconnect();
+
+    lastError = '';
+    emitLog('Wybierz port Flipper Zero w oknie przeglądarki...');
+
+    let chosenPort;
+    try {
+      chosenPort = await navigator.serial.requestPort({
+        filters: [{ usbVendorId: FLIPPER_USB_VENDOR }]
+      });
+    } catch (err) {
+      if (err && err.name === 'NotFoundError') {
+        emitLog('Anulowano wybór urządzenia USB.');
+        throw new Error('Nie wybrano urządzenia USB.');
+      }
+      throw err;
+    }
+
+    try {
+      await chosenPort.open({
+        baudRate: BAUD_RATE,
+        dataBits: 8,
+        stopBits: 1,
+        parity: 'none',
+        flowControl: 'none'
+      });
+    } catch (err) {
+      const msg = 'Nie można otworzyć portu USB Flippera. Upewnij się, że qFlipper oraz inne karty przeglądarki są zamknięte.';
+      lastError = msg;
+      emitLog(msg);
+      emitStatus();
+      throw new Error(msg);
+    }
+
+    port = chosenPort;
+    writer = port.writable.getWriter();
+    connected = true;
+    busy = true;
+    emitStatus();
+
+    // Uruchom pętlę odczytu w tle
+    startReadLoop();
+
+    try {
+      emitLog('Synchronizacja z konsolą Flipper CLI...');
+      clearRxBuffer();
+      // Wyślij Ctrl+C oraz Enter, aby wybudzić czysty prompt `>:`
+      await writeRawBytes(new Uint8Array([0x03, 0x0D, 0x0A]));
+      await waitFor((txt) => PROMPT_RE.test(txt), 4500, 'prompt Flipper CLI (>:)');
+      clearRxBuffer();
+
+      const infoRaw = await sendCliCommand('device_info', 4500);
+      deviceInfo = parseDeviceInfo(infoRaw);
+      emitLog(`Połączono: ${deviceInfo.name} (${deviceInfo.firmware} ${deviceInfo.version})`);
+
+      // Upewnij się, że katalog /ext/badusb istnieje
+      try {
+        await sendCliCommand(`storage mkdir ${BADUSB_DIR}`, 3500);
+      } catch (_e) {}
+
+      // Pobierz diagnostykę sprzętową (bateria + microSD)
+      await readHwTelemetryInternal();
+
+      busy = false;
+      emitStatus();
+      return deviceInfo;
+    } catch (err) {
+      const msg = err && err.message ? err.message : 'Nie udało się nawiązać komunikacji z Flipper CLI.';
+      lastError = msg;
+      emitLog(`Błąd inicjalizacji CLI: ${msg}`);
+      await cleanupConnection(true);
+      throw new Error(msg);
+    }
+  }
+
+  async function disconnect() {
+    if (!connected && !port) return;
+    emitLog('Rozłączanie Flipper Zero...');
+    await cleanupConnection(true);
+    emitLog('Rozłączono.');
+  }
+
+  // Nasłuch fizycznego wypięcia kabla USB-C
+  if (typeof navigator !== 'undefined' && navigator.serial && typeof navigator.serial.addEventListener === 'function') {
     navigator.serial.addEventListener('disconnect', (ev) => {
-      if (port && ev.target === port) {
-        emitLog('Wykryto odłączenie kabla USB Flipper Zero.', 'warn');
-        forceCloseInternal();
+      if (port && ev && ev.target === port) {
+        emitLog('Wykryto fizyczne odłączenie kabla USB-C.');
+        cleanupConnection(false);
       }
     });
   }
 
   // =========================================================================
-  // 5. OPERACJE NA KARCIE SD FLIPPERA (/ext/badusb/)
+  // 6. OPERACJE NA KARCIE microSD (/ext/badusb/) I TELEMETRIA
   // =========================================================================
-  async function ensureBadUsbDirInternal() {
-    const out = await sendCliCommand(`storage mkdir ${BADUSB_DIR}`, 5000);
-    if (out && /error/i.test(out) && !/exist/i.test(out)) {
-      throw new Error(`Nie udało się przygotować katalogu ${BADUSB_DIR}: ${out}`);
-    }
+  async function readHwTelemetry() {
+    return withBusyLock(async () => {
+      return await readHwTelemetryInternal();
+    });
   }
 
   async function listBadUsbFiles() {
-    return withLock(async () => {
+    return withBusyLock(async () => {
       emitLog(`Odczyt katalogu ${BADUSB_DIR}...`);
-      let out = await sendCliCommand(`storage list ${BADUSB_DIR}`, 6500);
-
-      if (/not exist|no such/i.test(out)) {
-        await ensureBadUsbDirInternal();
-        out = await sendCliCommand(`storage list ${BADUSB_DIR}`, 6500);
-      }
-
-      if (/storage error/i.test(out) && !/empty/i.test(out)) {
-        throw new Error(`Błąd odczytu SD: ${out.trim()}`);
-      }
-
-      const files = [];
-      String(out || '').split('\n').forEach((line) => {
-        const t = line.trim();
-        if (!t || !t.startsWith('[F]')) return;
-        const m = t.match(/^\[F\]\s+(.+?)\s+(\d+)b$/i);
-        if (m) {
-          files.push({
-            name: m[1].trim(),
-            size: parseInt(m[2], 10) || 0,
-            path: `${BADUSB_DIR}/${m[1].trim()}`
-          });
-        } else {
-          const fallbackName = t.replace(/^\[F\]\s+/, '').trim();
-          if (fallbackName) {
-            files.push({
-              name: fallbackName,
-              size: 0,
-              path: `${BADUSB_DIR}/${fallbackName}`
-            });
-          }
-        }
-      });
-
-      files.sort((a, b) => a.name.localeCompare(b.name, 'pl', { sensitivity: 'base' }));
-      emitLog(`Znaleziono plików w ${BADUSB_DIR}: ${files.length}`, 'ok');
-      return files;
+      const raw = await sendCliCommand(`storage list ${BADUSB_DIR}`, 5000);
+      lastSdFiles = parseStorageList(raw);
+      emitLog(`Znaleziono plików w ${BADUSB_DIR}: ${lastSdFiles.length}`);
+      return lastSdFiles.slice();
     });
   }
 
   async function uploadScript(filename, contentStr) {
-    const normalized = String(contentStr || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
-    const bytes = encoder.encode(normalized); // Czyste UTF-8 bez BOM, LF
+    return withBusyLock(async () => {
+      const safeName = sanitizeBadUsbFilename(filename);
+      const remotePath = `${BADUSB_DIR}/${safeName}`;
+      const normalized = String(contentStr || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+      const dataBytes = textEncoder.encode(normalized);
 
-    if (bytes.byteLength === 0) {
-      throw new Error('Skrypt jest pusty — nie ma czego wgrać.');
-    }
+      emitLog(`Wgrywanie ${remotePath} (${dataBytes.length} B)...`);
 
-    const safeName = sanitizeSdFilename(filename);
-    const fullPath = `${BADUSB_DIR}/${safeName}`;
-    const cliPath = formatCliPath(fullPath);
+      // Usuń poprzednią wersję pliku (ignoruj błąd jeśli plik jeszcze nie istniał)
+      try {
+        await sendCliCommand(`storage remove "${remotePath}"`, 3500);
+      } catch (_e) {}
 
-    return withLock(async () => {
-      emitLog(`Przygotowywanie zapisu ${fullPath} (${bytes.byteLength} B)...`);
-      await ensureBadUsbDirInternal();
-
-      // Usuwamy ewentualny istniejący plik, bo write_chunk dopisuje bajty na końcu
-      await sendCliCommand(`storage remove ${cliPath}`, 5000);
-
-      let offset = 0;
-      let chunkNo = 0;
-      const totalChunks = Math.ceil(bytes.byteLength / WRITE_CHUNK_SIZE);
-
-      while (offset < bytes.byteLength) {
-        const end = Math.min(offset + WRITE_CHUNK_SIZE, bytes.byteLength);
-        const slice = bytes.subarray(offset, end);
-        chunkNo += 1;
-
-        rxBuffer = '';
-        const readyPromise = waitForToken('Ready', 6000);
-        await writeText(`storage write_chunk ${cliPath} ${slice.byteLength}\r\n`);
-        await readyPromise;
-
-        // Zapis dokładnych bajtów po otrzymaniu „Ready”
-        const donePromise = waitForToken(CLI_PROMPT, 8000);
-        await writeRawBytes(slice);
-        const chunkResp = await donePromise;
-
-        if (/storage error/i.test(chunkResp)) {
-          throw new Error(`Błąd zapisu na karcie SD (blok ${chunkNo}/${totalChunks}): ${chunkResp.trim()}`);
-        }
-
-        offset = end;
-        if (totalChunks > 1) {
-          emitLog(`Wysłano blok ${chunkNo}/${totalChunks} (${offset}/${bytes.byteLength} B)...`);
-        }
+      if (dataBytes.length === 0) {
+        await sendCliCommand(`storage write_chunk "${remotePath}" 0`, 3500);
+        emitLog(`Zapisano pusty plik ${remotePath}.`);
+        return { name: safeName, path: remotePath, bytes: 0 };
       }
 
-      emitLog(`Zapisano pomyślnie: ${fullPath} (${bytes.byteLength} B, UTF-8 LF).`, 'ok');
-      return { path: fullPath, name: safeName, bytes: bytes.byteLength };
+      let offset = 0;
+      let chunkIdx = 0;
+      const totalChunks = Math.ceil(dataBytes.length / CHUNK_SIZE);
+
+      while (offset < dataBytes.length) {
+        const end = Math.min(dataBytes.length, offset + CHUNK_SIZE);
+        const slice = dataBytes.subarray(offset, end);
+        chunkIdx += 1;
+
+        clearRxBuffer();
+        await writeRawBytes(textEncoder.encode(`storage write_chunk "${remotePath}" ${slice.length}\r\n`));
+
+        // Czekaj aż Flipper zgłosi gotowość na odbiór danych binarnych ("Ready")
+        const readyRes = await waitFor(
+          (txt) => /ready|send\s+data/i.test(txt) || /storage error/i.test(txt),
+          4500,
+          `gotowość zapisu porcji ${chunkIdx}/${totalChunks}`
+        );
+
+        if (/storage error/i.test(readyRes.text)) {
+          throw new Error(`Flipper zgłosił błąd zapisu SD: ${readyRes.text.trim()}`);
+        }
+
+        clearRxBuffer();
+        await writeRawBytes(slice);
+
+        // Czekaj na powrót promptu `>:` po zapisaniu porcji
+        const doneRes = await waitFor((txt) => PROMPT_RE.test(txt), 5000, `potwierdzenie porcji ${chunkIdx}/${totalChunks}`);
+        if (/storage error/i.test(doneRes.text)) {
+          throw new Error(`Błąd zapisu porcji ${chunkIdx}: ${doneRes.text.trim()}`);
+        }
+        clearRxBuffer();
+
+        offset = end;
+      }
+
+      emitLog(`Zapisano pomyślnie: ${remotePath} (${dataBytes.length} B, ${totalChunks} cz.).`);
+
+      // Odśwież stan karty SD i baterii w tle po zapisie
+      await readHwTelemetryInternal();
+
+      return {
+        name: safeName,
+        path: remotePath,
+        bytes: dataBytes.length
+      };
     });
   }
 
   async function readScript(filename) {
-    const safeName = sanitizeSdFilename(filename);
-    const fullPath = `${BADUSB_DIR}/${safeName}`;
-    const cliPath = formatCliPath(fullPath);
+    return withBusyLock(async () => {
+      const safeName = String(filename || '').replace(/^.*[\\/]/, '');
+      const remotePath = `${BADUSB_DIR}/${safeName}`;
+      emitLog(`Pobieranie ${remotePath} z karty SD...`);
 
-    return withLock(async () => {
-      emitLog(`Wczytywanie ${fullPath} z karty SD...`);
-      const raw = await sendCliCommand(`storage read ${cliPath}`, 8500);
-
+      const raw = await sendCliCommand(`storage read "${remotePath}"`, 7000);
       if (/storage error/i.test(raw)) {
-        throw new Error(`Nie udało się odczytać pliku: ${raw.trim()}`);
+        throw new Error(`Nie udało się odczytać pliku ${safeName} z karty SD.`);
       }
 
-      // Format odpowiedzi Flippera: "Size: 123\n<zawartość pliku>"
+      // Format Flippera: pierwsza linia to "Size: <N>", dalej właściwa treść pliku
+      const nlIdx = raw.indexOf('\n');
       let content = raw;
-      const sizeMatch = content.match(/^Size:\s*\d+\n/);
-      if (sizeMatch) {
-        content = content.slice(sizeMatch[0].length);
+      if (nlIdx !== -1 && /^Size:\s*\d+/i.test(raw.slice(0, nlIdx).trim())) {
+        content = raw.slice(nlIdx + 1);
       }
 
-      emitLog(`Wczytano ${safeName} (${content.length} znaków).`, 'ok');
-      return { name: safeName, path: fullPath, content };
+      const bytes = textEncoder.encode(content).length;
+      emitLog(`Wczytano ${safeName} (${bytes} B).`);
+      return {
+        name: safeName,
+        path: remotePath,
+        content,
+        bytes
+      };
     });
   }
 
   async function deleteScript(filename) {
-    const safeName = sanitizeSdFilename(filename);
-    const fullPath = `${BADUSB_DIR}/${safeName}`;
-    const cliPath = formatCliPath(fullPath);
-
-    return withLock(async () => {
-      emitLog(`Usuwanie ${fullPath} z karty SD...`);
-      const out = await sendCliCommand(`storage remove ${cliPath}`, 5500);
-      if (/storage error/i.test(out)) {
-        throw new Error(`Nie udało się usunąć pliku: ${out.trim()}`);
+    return withBusyLock(async () => {
+      const safeName = String(filename || '').replace(/^.*[\\/]/, '');
+      const remotePath = `${BADUSB_DIR}/${safeName}`;
+      emitLog(`Usuwanie ${remotePath}...`);
+      const raw = await sendCliCommand(`storage remove "${remotePath}"`, 4500);
+      if (/storage error/i.test(raw)) {
+        throw new Error(`Nie udało się usunąć ${safeName}: ${raw}`);
       }
-      emitLog(`Usunięto plik: ${fullPath}`, 'ok');
+      emitLog(`Usunięto z karty SD: ${remotePath}`);
+      await readHwTelemetryInternal();
+      return true;
     });
   }
 
   window.BadUSBSerial = Object.freeze({
-    BADUSB_DIR,
     isSupported,
     isConnected: () => connected,
     isBusy: () => busy,
-    getDeviceInfo: () => deviceInfo,
+    getDeviceInfo: () => (deviceInfo ? Object.assign({}, deviceInfo) : null),
+    getTelemetry: () => ({
+      battery: hwTelemetry.battery ? Object.assign({}, hwTelemetry.battery) : null,
+      storage: hwTelemetry.storage ? Object.assign({}, hwTelemetry.storage) : null,
+      updatedAt: hwTelemetry.updatedAt
+    }),
+    getLastSdFiles: () => lastSdFiles.slice(),
+    formatSizeKiB,
     onStatusChange,
     onLog,
     connect,
     disconnect,
+    readHwTelemetry,
     listBadUsbFiles,
     uploadScript,
     readScript,
