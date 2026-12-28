@@ -1,8 +1,9 @@
 /* ==========================================================================
-   MECEPY BadUSB / BadKB Studio v3.0 — Moduł Grafiki Wektorowej i Obudowy HID
-   Plik: badusb-grafika.js (Etap 6/12 v3.0 — 68+ ikon SVG bez emoji, model
-   Flipper Zero 880×390 z klikalnymi przyciskami D-Pad/OK/BACK, błyskiem
-   okienka IR, wskaźnikami baterii/USB/BLE oraz mostem dla Virtual Flipper OS)
+   MECEPY BadUSB / BadKB Studio v4.0 — Moduł Grafiki Wektorowej i Obudowy HID
+   Plik: badusb-grafika.js (Etap 4/9 v4.0 — 74+ ikon SVG bez emoji, model
+   Flipper Zero 880×390 z klikalnymi przyciskami D-Pad/OK/BACK, bezstratnym
+   trybem pełnoekranowym po kliknięciu obudowy/LCD, błyskiem IR oraz eksportem
+   zrzutu ekranu LCD do PNG)
    Autor: Mecepy / by Mecepy Studio (https://mecepy.github.io/)
    Eksport globalny: window.BadUSBGrafika
    ========================================================================== */
@@ -12,7 +13,7 @@
   function A() { return window.BadUSBAudio || null; }
 
   // =========================================================================
-  // 1. BIBLIOTEKA 68+ WEKTOROWYCH IKON SVG (ZERO EMOJI)
+  // 1. BIBLIOTEKA 74+ WEKTOROWYCH IKON SVG (ZERO EMOJI)
   // =========================================================================
   const ICON_PATHS = Object.freeze({
     // Bazowe i sprzętowe
@@ -24,7 +25,16 @@
     cpu:        '<rect x="5" y="5" width="14" height="14" rx="2"/><rect x="9" y="9" width="6" height="6" rx="0.5"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/>',
     code:       '<polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/><line x1="14" y1="4" x2="10" y2="20"/>',
 
-    // Nowe ikony v3.0 (Audio, Zmienne, Tryb kompaktowy, QR, Bateria, SD, OS)
+    // Nowe ikony v4.0 (Ctrl+K, Zen Mode, Smart Paste, Zrzut LCD, Auto-Fix, Timeline, Edycja PRO)
+    search:     '<circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>',
+    zen:        '<rect x="3" y="4" width="18" height="16" rx="2"/><line x1="9" y1="4" x2="9" y2="20"/><polyline points="15 9 12 12 15 15"/>',
+    wand:       '<path d="M15 4V2M15 16v-2M8 9h2M20 9h2M17.8 11.8l1.4 1.4M17.8 6.2l1.4-1.4M12.2 6.2l-1.4-1.4"/><path d="M3 21l9-9"/><path d="M12.2 11.8l1.6-1.6"/>',
+    camera:     '<path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/>',
+    wrench:     '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>',
+    timeline:   '<line x1="3" y1="12" x2="21" y2="12"/><circle cx="7" cy="12" r="2.2"/><circle cx="13" cy="12" r="2.2"/><circle cx="18" cy="12" r="2.2"/><line x1="7" y1="6" x2="7" y2="9.5"/><line x1="13" y1="14.5" x2="13" y2="18"/>',
+    edit:       '<path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>',
+
+    // Ikony v3.0 (Audio, Zmienne, Tryb kompaktowy, QR, Bateria, SD, OS)
     volumeOn:   '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5.5a9.5 9.5 0 0 1 0 13"/>',
     volumeOff:  '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="22" y1="9" x2="16" y2="15"/><line x1="16" y1="9" x2="22" y2="15"/>',
     braces:     '<path d="M8 3H7a2 2 0 0 0-2 2v5a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5a2 2 0 0 0 2 2h1"/><path d="M16 3h1a2 2 0 0 1 2 2v5a2 2 0 0 0 2 2 2 2 0 0 0-2 2v5a2 2 0 0 1-2 2h-1"/>',
@@ -117,7 +127,6 @@
 
   // =========================================================================
   // 2. INTERAKTYWNA OBUDOWA FLIPPER ZERO (SVG viewBox="0 0 880 390")
-  //    Obsługuje kliknięcia i przytrzymanie na D-Pad (U/D/L/R), OK i BACK
   // =========================================================================
   function buildFlipperShellSvg() {
     return `
@@ -307,17 +316,51 @@
   }
 
   // =========================================================================
-  // 3. OBSŁUGA KLIKNIĘĆ I WSKAŹNIKÓW SPRZĘTOWYCH OBUDOWY
+  // 3. STAN INSTANCJI, TRYB PEŁNOEKRANOWY (DESK MODE) I ZDARZENIA OBUDOWY
   // =========================================================================
+  let homeMountEl = null;
+  let activeDeviceWrap = null;
+  let fsActive = false;
+  let fsOverlayEl = null;
+  let fsStageEl = null;
+  let lastBtnActionTs = 0;
+
   const buttonListeners = new Set();
+  const shellClickListeners = new Set();
+  const fsListeners = new Set();
   const irFlashTimers = new WeakMap();
+
+  function resolveDeviceWrap(mountEl) {
+    if (mountEl) {
+      const inside = mountEl.querySelector('.bu-flp-device');
+      if (inside) return inside;
+    }
+    return activeDeviceWrap;
+  }
 
   function onButtonPress(handler) {
     if (typeof handler === 'function') buttonListeners.add(handler);
     return () => buttonListeners.delete(handler);
   }
 
-  function dispatchButtonEvent(btnName, isLong, mountEl) {
+  function onShellClick(handler) {
+    if (typeof handler === 'function') shellClickListeners.add(handler);
+    return () => shellClickListeners.delete(handler);
+  }
+
+  function onFullscreenChange(handler) {
+    if (typeof handler === 'function') fsListeners.add(handler);
+    return () => fsListeners.delete(handler);
+  }
+
+  function notifyFullscreenChange() {
+    fsListeners.forEach((fn) => {
+      try { fn(fsActive); } catch (_e) {}
+    });
+  }
+
+  function dispatchButtonEvent(btnName, isLong) {
+    lastBtnActionTs = performance.now();
     const aud = A();
     if (aud && typeof aud.playDpadClick === 'function') {
       aud.playDpadClick();
@@ -327,12 +370,13 @@
       window.BadUSBFlipperOS.handleButton(btnName, isLong);
     }
 
+    const hostEl = fsActive && fsStageEl ? fsStageEl : homeMountEl;
     buttonListeners.forEach((fn) => {
-      try { fn(btnName, isLong, mountEl); } catch (_e) {}
+      try { fn(btnName, isLong, hostEl); } catch (_e) {}
     });
   }
 
-  function bindShellButtons(wrap, mountEl) {
+  function bindShellInteractions(wrap) {
     if (!wrap || wrap.dataset.flpBtnsBound === '1') return;
     wrap.dataset.flpBtnsBound = '1';
 
@@ -355,6 +399,7 @@
       const btn = e.target.closest('[data-flp-btn]');
       if (!btn) return;
       e.preventDefault();
+      e.stopPropagation();
       releaseVisual();
 
       activeBtnEl = btn;
@@ -365,7 +410,7 @@
       longTimer = setTimeout(() => {
         longTimer = null;
         longFired = true;
-        dispatchButtonEvent(btnName, true, mountEl);
+        dispatchButtonEvent(btnName, true);
       }, 520);
     });
 
@@ -376,21 +421,102 @@
       releaseVisual();
       if (!wasLong) {
         e.preventDefault();
-        dispatchButtonEvent(btnName, false, mountEl);
+        e.stopPropagation();
+        dispatchButtonEvent(btnName, false);
       }
     });
 
     wrap.addEventListener('pointerleave', releaseVisual);
     wrap.addEventListener('pointercancel', releaseVisual);
+
+    // Kliknięcie obudowy lub ekranu LCD (poza przyciskami) otwiera tryb pełnoekranowy
+    wrap.addEventListener('click', (e) => {
+      if (e.target.closest('[data-flp-btn]')) return;
+      if (performance.now() - lastBtnActionTs < 240) return;
+
+      shellClickListeners.forEach((fn) => {
+        try { fn(e, fsActive); } catch (_err) {}
+      });
+    });
+  }
+
+  function enterFullscreen(overlayEl, stageEl) {
+    if (!overlayEl || !stageEl || !activeDeviceWrap) return false;
+    if (fsActive) return true;
+
+    fsOverlayEl = overlayEl;
+    fsStageEl = stageEl;
+    fsActive = true;
+
+    // Przenieś tę samą żywą obudowę DOM do pełnoekranowej sceny (zero resetu stanu OS)
+    stageEl.innerHTML = '';
+    stageEl.appendChild(activeDeviceWrap);
+
+    overlayEl.classList.add('is-open');
+    overlayEl.setAttribute('aria-hidden', 'false');
+    document.documentElement.classList.add('bu-fs-lock');
+
+    const lcd = getLcdCanvas(stageEl);
+    if (window.BadUSBFlipperOS && typeof window.BadUSBFlipperOS.attach === 'function') {
+      window.BadUSBFlipperOS.attach(stageEl, lcd);
+    }
+
+    notifyFullscreenChange();
+    return true;
+  }
+
+  function exitFullscreen() {
+    if (!fsActive) return false;
+    fsActive = false;
+
+    if (fsOverlayEl) {
+      fsOverlayEl.classList.remove('is-open');
+      fsOverlayEl.setAttribute('aria-hidden', 'true');
+    }
+    document.documentElement.classList.remove('bu-fs-lock');
+
+    // Zwróć obudowę z powrotem do kolumny roboczej
+    if (homeMountEl && activeDeviceWrap) {
+      homeMountEl.appendChild(activeDeviceWrap);
+      const lcd = getLcdCanvas(homeMountEl);
+      if (window.BadUSBFlipperOS && typeof window.BadUSBFlipperOS.attach === 'function') {
+        window.BadUSBFlipperOS.attach(homeMountEl, lcd);
+      }
+    }
+
+    notifyFullscreenChange();
+    return true;
   }
 
   function getLcdCanvas(mountEl) {
-    return mountEl ? mountEl.querySelector('.bu-flp-lcd') : null;
+    const wrap = resolveDeviceWrap(mountEl);
+    return wrap ? wrap.querySelector('.bu-flp-lcd') : null;
+  }
+
+  function exportLcdPng(mountEl, filename = 'mecepy_flipper_lcd') {
+    const lcd = getLcdCanvas(mountEl);
+    if (!lcd) return '';
+    const clean = String(filename || 'mecepy_flipper_lcd')
+      .trim()
+      .replace(/\.png$/i, '')
+      .replace(/[^a-zA-Z0-9_\-.]/g, '_');
+    const finalName = `${clean || 'mecepy_flipper_lcd'}.png`;
+    try {
+      const url = lcd.toDataURL('image/png');
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = finalName;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      return finalName;
+    } catch (_e) {
+      return '';
+    }
   }
 
   function setHardwareIndicators(mountEl, opts = {}) {
-    if (!mountEl) return;
-    const wrap = mountEl.querySelector('.bu-flp-device');
+    const wrap = resolveDeviceWrap(mountEl);
     if (!wrap) return;
 
     if (opts.ledColor) {
@@ -423,8 +549,7 @@
   }
 
   function flashIr(mountEl, durationMs = 260) {
-    if (!mountEl) return;
-    const wrap = mountEl.querySelector('.bu-flp-device');
+    const wrap = resolveDeviceWrap(mountEl);
     if (!wrap) return;
     const glow = wrap.querySelector('.flp-ir-glow');
     if (!glow) return;
@@ -486,14 +611,14 @@
     ctx.fillStyle = '#ff9814';
     ctx.font = '700 19px "JetBrains Mono", Consolas, monospace';
     ctx.textBaseline = 'middle';
-    ctx.fillText('MECEPY · BADKB v3.0', 14, 20);
+    ctx.fillText('MECEPY · BADKB v4.0', 14, 20);
 
     ctx.fillStyle = dark;
     ctx.font = '700 22px "JetBrains Mono", Consolas, monospace';
     ctx.fillText(truncateStr((info.filename || 'payload') + '.txt', 24), 20, 82);
     ctx.font = '600 17px "JetBrains Mono", Consolas, monospace';
     ctx.fillText(`OS: ${String(info.os || 'windows').toUpperCase()} | LN: ${info.lineCount || 0}`, 20, 120);
-    ctx.fillText('CLICK [OK] TO OPEN MENU', 20, 198);
+    ctx.fillText('CLICK SHELL TO ZOOM · [OK] MENU', 20, 198);
 
     ctx.restore();
   }
@@ -503,17 +628,20 @@
   // =========================================================================
   function renderFlipperVisual(mountEl, info) {
     if (!mountEl) return;
+    homeMountEl = mountEl;
 
-    let wrap = mountEl.querySelector('.bu-flp-device');
+    // Jeśli Flipper jest w trybie pełnoekranowym, nie twórz duplikatu w kolumnie bocznej
+    let wrap = resolveDeviceWrap(mountEl);
     if (!wrap) {
       mountEl.innerHTML = `
-        <div class="bu-flp-device" style="position:relative;width:100%;max-width:410px;aspect-ratio:880/390;margin:0 auto;">
+        <div class="bu-flp-device" style="position:relative;width:100%;max-width:410px;aspect-ratio:880/390;margin:0 auto;" title="Kliknij obudowę lub ekran LCD, aby powiększyć na cały ekran">
           ${buildFlipperShellSvg()}
           <canvas class="bu-flp-lcd" aria-label="Ekran LCD Virtual Flipper OS" style="position:absolute;left:11.36%;top:16.92%;width:50.45%;height:58.46%;border-radius:4px;image-rendering:auto;pointer-events:none;display:block;"></canvas>
         </div>
       `;
       wrap = mountEl.querySelector('.bu-flp-device');
-      bindShellButtons(wrap, mountEl);
+      activeDeviceWrap = wrap;
+      bindShellInteractions(wrap);
     }
 
     let ledColor = info.ledOverride || '#22c55e';
@@ -525,7 +653,9 @@
     }
 
     const isBt = info.headerMode === 'bt';
-    setHardwareIndicators(mountEl, {
+    const targetHost = fsActive && fsStageEl ? fsStageEl : mountEl;
+
+    setHardwareIndicators(targetHost, {
       ledColor,
       usbVisible: Boolean(info.usbConnected || !isBt),
       usbLineColor: info.usbConnected ? '#22c55e' : '#ff8200',
@@ -533,11 +663,10 @@
       okRingColor: info.simRunning ? '#38bdf8' : (info.usbConnected ? '#22c55e' : '#ff8200')
     });
 
-    const lcd = getLcdCanvas(mountEl);
+    const lcd = getLcdCanvas(targetHost);
 
-    // Jeśli Virtual Flipper OS jest dostępny — przekazujemy mu kontekst i płótno LCD
     if (window.BadUSBFlipperOS && typeof window.BadUSBFlipperOS.attach === 'function') {
-      window.BadUSBFlipperOS.attach(mountEl, lcd, info);
+      window.BadUSBFlipperOS.attach(targetHost, lcd, info);
     } else {
       renderFallbackLcd(lcd, info);
     }
@@ -567,18 +696,18 @@
         ${iconSvg('cpu', 15)}
         <span>Flipper</span>
       </span>
-      <span style="display:inline-flex;align-items:center;gap:5px;font-family:var(--mono);font-size:0.7rem;color:${linkCol};">
-        <span style="display:inline-block;width:10px;height:1.5px;background:currentColor;opacity:0.55;"></span>
+      <span style="display:inline-flex;align-items:center;gap:5px;font-family:var(--mono);font-size:0.68rem;color:${linkCol};">
+        <span style="display:inline-block;width:9px;height:1.5px;background:currentColor;opacity:0.55;"></span>
         ${iconSvg(info.usbConnected || !isBt ? 'usb' : 'bluetooth', 14)}
         <span>${linkLabel}</span>
-        <span style="display:inline-block;width:10px;height:1.5px;background:currentColor;opacity:0.55;"></span>
+        <span style="display:inline-block;width:9px;height:1.5px;background:currentColor;opacity:0.55;"></span>
       </span>
       <span style="display:inline-flex;align-items:center;gap:6px;font-weight:700;color:var(--text);">
         ${iconSvg(osKey, 15)}
         <span>${osNames[osKey]}</span>
       </span>
-      <span style="display:inline-flex;align-items:center;gap:5px;padding:2px 7px;border-radius:999px;font-family:var(--mono);font-size:0.68rem;font-weight:700;color:${statusCol};background:rgba(255,255,255,0.04);border:1px solid ${statusCol};">
-        <span style="width:6px;height:6px;border-radius:50%;background:${statusCol};"></span>
+      <span style="display:inline-flex;align-items:center;gap:5px;padding:2px 6px;border-radius:3px;font-family:var(--mono);font-size:0.66rem;font-weight:700;color:${statusCol};background:rgba(255,255,255,0.035);border:1px solid ${statusCol};">
+        <span style="width:6px;height:6px;border-radius:1px;background:${statusCol};"></span>
         ${statusText}
       </span>
     `;
@@ -589,9 +718,15 @@
     iconSvg,
     hydrateStaticIcons,
     getLcdCanvas,
+    exportLcdPng,
     setHardwareIndicators,
     flashIr,
     onButtonPress,
+    onShellClick,
+    onFullscreenChange,
+    enterFullscreen,
+    exitFullscreen,
+    isFullscreen: () => fsActive,
     renderFlipperVisual,
     renderConnectionDiagram
   });
