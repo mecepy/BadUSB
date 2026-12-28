@@ -1,9 +1,9 @@
 /* ==========================================================================
-   MECEPY BadUSB / BadKB Studio — Silnik Kompilacji, Smart Blocks, Audytu i I/O
-   Plik: badusb-silnik.js (v2.2 — Bezpieczne 40 ms dla Flipper Zero, 30 bloków,
-   ustawienia per-kafelek, widoczna sygnatura by Mecepy Studio oraz ukryty
-   znak wodny Base64 z datą, godziną, adresem źródłowym i sumą kontrolną)
-   Wymaga: window.BadUSBDane (badusb-dane.js v2.2)
+   MECEPY BadUSB / BadKB Studio v3.0 — Silnik Kompilacji, Zmiennych, Audytu i I/O
+   Plik: badusb-silnik.js (Etap 9/12 v3.0 — Zmienne {{NAZWA}}, 30 bloków,
+   bezpieczne 40 ms, inspektor klawiatury, weryfikator znaku wodnego i CRC,
+   eksport Multi-OS, zaawansowany symulator z pauzą/krokiem/WAIT_OK/myszą)
+   Wymaga: window.BadUSBDane (badusb-dane.js v3.0)
    Autor: Mecepy / by Mecepy Studio (https://mecepy.github.io/)
    Eksport globalny: window.BadUSBSilnik
    ========================================================================== */
@@ -11,19 +11,24 @@
   'use strict';
 
   const SLOTS_KEY = 'mecepy_badusb_slots_v1';
-  const PROJECT_SIG = 'MECEPY_BADUSB_PROJECT_V2';
-  const LEGACY_SIGS = new Set(['MECEPY_BADUSB_PROJECT_V1', 'MECEPY_BADUSB_PROJECT_V2']);
+  const PROJECT_SIG = 'MECEPY_BADUSB_PROJECT_V3';
+  const LEGACY_SIGS = new Set([
+    'MECEPY_BADUSB_PROJECT_V1',
+    'MECEPY_BADUSB_PROJECT_V2',
+    'MECEPY_BADUSB_PROJECT_V3'
+  ]);
 
   const STUDIO_NAME = 'by Mecepy Studio';
   const STUDIO_AUTHOR = 'Mecepy';
   const STUDIO_URL = 'https://mecepy.github.io/BadUSB/';
-  const STUDIO_VERSION = '2.2';
+  const STUDIO_VERSION = '3.0';
   const VISIBLE_SIGNATURE = `REM ${STUDIO_NAME} | ${STUDIO_URL}`;
   const WATERMARK_PREFIX = 'REM #MC-META:';
 
   const RE_VID_PID = /^[0-9A-Fa-f]{4}:[0-9A-Fa-f]{4}$/;
   const RE_MAC = /^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$/;
   const RE_PL = /[ąćęłńóśźżĄĆĘŁŃÓŚŹŻ]/;
+  const RE_VAR_TOKEN = /\{\{\s*([A-Za-z0-9_.-]+)\s*\}\}/g;
   const WIN_RUN_SAFE_LIMIT = 235;
   const SAFE_MIN_MS = 40;
 
@@ -49,7 +54,6 @@
   }
 
   function randomMac() {
-    // Unicast + Locally Administered Address (zgodny ze specyfikacją BLE/BT)
     const first = ((Math.floor(Math.random() * 256) & 0xFC) | 0x02).toString(16).toUpperCase().padStart(2, '0');
     return [first, randomHexByte(), randomHexByte(), randomHexByte(), randomHexByte(), randomHexByte()].join(':');
   }
@@ -141,7 +145,54 @@
   }
 
   // =========================================================================
-  // 2. ZNAK WODNY (SYGNATURA + UKRYTY REKORD BASE64 Z DATĄ, GODZINĄ I URL)
+  // 2. ZMIENNE GLOBALNE PROJEKTU ({{NAZWA}})
+  // =========================================================================
+  function normalizeVariables(vars) {
+    if (!Array.isArray(vars)) return [];
+    return vars.map((v) => ({
+      name: String((v && v.name) || '').trim().replace(/[^A-Za-z0-9_.-]/g, '').toUpperCase().slice(0, 32),
+      value: String((v && v.value != null) ? v.value : '')
+    }));
+  }
+
+  function buildVarMap(vars) {
+    const map = new Map();
+    normalizeVariables(vars).forEach((v) => {
+      if (v.name) map.set(v.name, v.value);
+    });
+    return map;
+  }
+
+  function applyVariables(str, varMap, missingSet) {
+    if (typeof str !== 'string' || !str.includes('{{')) return str;
+    return str.replace(RE_VAR_TOKEN, (full, rawName) => {
+      const key = String(rawName || '').toUpperCase();
+      if (varMap.has(key)) return varMap.get(key);
+      if (missingSet) missingSet.add(rawName);
+      return full;
+    });
+  }
+
+  function resolveStepVariables(step, varMap, missingSet) {
+    const out = Object.assign({}, step);
+    const skipKeys = new Set(['type', 'id', 'enabled', 'opts', 'mods', 'action', 'mode', 'shell', 'browser', 'iconType']);
+    Object.keys(out).forEach((k) => {
+      if (skipKeys.has(k)) return;
+      if (typeof out[k] === 'string') {
+        out[k] = applyVariables(out[k], varMap, missingSet);
+      }
+    });
+    if (step.opts && typeof step.opts === 'object') {
+      out.opts = Object.assign({}, step.opts);
+      if (typeof out.opts.note === 'string') {
+        out.opts.note = applyVariables(out.opts.note, varMap, missingSet);
+      }
+    }
+    return out;
+  }
+
+  // =========================================================================
+  // 3. ZNAK WODNY (SYGNATURA + UKRYTY BASE64) ORAZ WERYFIKATOR CRC
   // =========================================================================
   function utf8ToBase64(str) {
     const bytes = new TextEncoder().encode(String(str || ''));
@@ -206,26 +257,16 @@
     };
   }
 
-  /**
-   * Składa finalny skrypt gotowy do eksportu (.txt / schowek / USB):
-   * - zachowuje dyrektywy linii 1 (ID, BT_ID, BLE_ID, DUCKY_LANG) na samej górze
-   * - dodaje czytelną linię REM by Mecepy Studio | https://mecepy.github.io/BadUSB/
-   * - dopisuje na końcu ukryty rekord Base64 (REM #MC-META:...) z datą, godziną, URL i sumą CRC
-   */
   function buildExportScript(state, compiledOpt = null) {
     const compiled = compiledOpt || compileScript(state);
     if (!compiled || !compiled.text || !compiled.text.trim()) return '';
 
     const topDirectives = new Set(['ID', 'BT_ID', 'BLE_ID', 'DUCKY_LANG']);
-    const srcLines = compiled.lines.slice();
-
-    // Usuń ewentualne duplikaty znaku wodnego
-    const cleanLines = srcLines.filter((ln) => {
+    const cleanLines = compiled.lines.filter((ln) => {
       const t = ln.trim();
       return !t.startsWith(WATERMARK_PREFIX) && t !== VISIBLE_SIGNATURE;
     });
 
-    // Znajdź indeks tuż po obowiązkowych nagłówkach HID (linia 1..2)
     let insertIdx = 0;
     while (insertIdx < cleanLines.length) {
       const firstTok = cleanLines[insertIdx].trim().split(/\s+/)[0].toUpperCase();
@@ -244,12 +285,8 @@
     return `${outLines.join('\n')}\n`;
   }
 
-  /**
-   * Odczytuje ukryty znak wodny z dowolnego wygenerowanego pliku .txt
-   * Użycie w konsoli: BadUSBSilnik.decodeWatermark(trescPliku)
-   */
   function decodeWatermark(rawText) {
-    const lines = String(rawText || '').replace(/\r\n/g, '\n').split('\n');
+    const lines = String(rawText || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
     for (let i = lines.length - 1; i >= 0; i--) {
       const t = lines[i].trim();
       if (t.startsWith(WATERMARK_PREFIX)) {
@@ -264,8 +301,148 @@
     return null;
   }
 
+  /**
+   * Weryfikuje ukryty znak wodny oraz integralność 32-bitowej sumy kontrolnej CRC.
+   */
+  function verifyWatermark(rawText) {
+    const normalized = String(rawText || '').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+    if (!normalized.trim()) {
+      return { found: false, valid: false, reason: 'Brak treści do weryfikacji.' };
+    }
+
+    const meta = decodeWatermark(normalized);
+    if (!meta) {
+      return {
+        found: false,
+        valid: false,
+        reason: 'Nie znaleziono ukrytego znaku wodnego REM #MC-META:... w tym pliku (plik spoza MECEPY Studio lub usunięto metadane).'
+      };
+    }
+
+    const trimmedEnd = normalized.replace(/\n+$/, '');
+    const allLines = trimmedEnd.split('\n');
+    const cleanLines = allLines.filter((ln) => {
+      const t = ln.trim();
+      return !t.startsWith(WATERMARK_PREFIX) && t !== VISIBLE_SIGNATURE;
+    });
+
+    const coreText = cleanLines.length > 0 ? `${cleanLines.join('\n')}\n` : '';
+    const actualCrc = computeFnv1aHex(coreText);
+    const expectedCrc = String(meta.crc || '').toUpperCase();
+    const valid = Boolean(expectedCrc && actualCrc === expectedCrc);
+
+    return {
+      found: true,
+      valid,
+      expectedCrc,
+      actualCrc,
+      lineCount: cleanLines.length,
+      meta,
+      reason: valid
+        ? 'Oryginalny, nienaruszony skrypt wygenerowany w MECEPY BadUSB Studio.'
+        : 'Wykryto rozbieżność sumy CRC — treść pliku była ręcznie edytowana po wygenerowaniu.'
+    };
+  }
+
   // =========================================================================
-  // 3. POMOCNIKI USTAWIEŃ INDYWIDUALNYCH KAFELKA (opts)
+  // 4. INSPEKTOR UKŁADU KLAWIATURY (en-US / pl-PL / de-DE / fr-FR / en-GB)
+  // =========================================================================
+  const LAYOUT_RISKY_SETS = Object.freeze({
+    'de-DE': {
+      label: 'de-DE (QWERTZ)',
+      chars: new Set(['z', 'y', 'Z', 'Y', '-', '_', '=', '+', '[', ']', '{', '}', ';', ':', "'", '"', '\\', '|', '/', '?', '~', '`', '@', '#', '^', '&', '*', '(', ')']),
+      hint: 'Na układzie de-DE zamienione są Z/Y oraz znaki ścieżek (\\, /, :, -, _). Ustaw layout de-DE na Flipperze lub włącz DUCKY_LANG de.'
+    },
+    'fr-FR': {
+      label: 'fr-FR (AZERTY)',
+      chars: new Set(['a', 'q', 'z', 'w', 'm', 'A', 'Q', 'Z', 'W', 'M', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '.', ',', ';', ':', '/', '?', '!', '-', '_', '\\', '@']),
+      hint: 'Na układzie fr-FR (AZERTY) inne położenie mają litery A/Q/Z/W/M, cyfry 0–9 oraz większość znaków interpunkcyjnych — koniecznie ustaw layout fr-FR na Flipperze.'
+    },
+    'en-GB': {
+      label: 'en-GB (UK)',
+      chars: new Set(['"', '@', '#', '~', '\\', '|']),
+      hint: 'Na klawiaturze brytyjskiej (en-GB) znaki ", @, #, ~, \\ oraz | są w innych miejscach niż na en-US — ustaw layout en-GB na Flipperze.'
+    }
+  });
+
+  function inspectKeyboardLayout(compiledOrText, layoutCode = 'en-US') {
+    const rawText = typeof compiledOrText === 'string'
+      ? compiledOrText
+      : ((compiledOrText && compiledOrText.text) || '');
+
+    const lines = rawText.split('\n');
+    const typedTexts = [];
+    lines.forEach((ln) => {
+      const m = ln.match(/^\s*(STRINGLN|STRING)\s+(.+)$/i);
+      if (m) typedTexts.push(m[2]);
+    });
+    const combined = typedTexts.join('');
+
+    if (!combined) {
+      return {
+        layout: layoutCode,
+        ok: true,
+        riskyChars: [],
+        message: 'Brak linii STRING/STRINGLN do analizy układu klawiatury.'
+      };
+    }
+
+    // Sprawdzenie znaków spoza ASCII (np. polskie znaki w trybie UTF-8)
+    const nonAscii = new Set();
+    for (let i = 0; i < combined.length; i++) {
+      const code = combined.charCodeAt(i);
+      if (code > 127) nonAscii.add(combined[i]);
+    }
+
+    if (layoutCode === 'en-US') {
+      if (nonAscii.size > 0) {
+        const list = Array.from(nonAscii).slice(0, 12).join(' ');
+        return {
+          layout: layoutCode,
+          ok: false,
+          riskyChars: Array.from(nonAscii),
+          message: `Wykryto znaki spoza ASCII (${list}) — na układzie en-US zostaną pominięte. Przełącz PL na ASCII/ALTSTRING albo ustaw pl-PL na Flipperze.`
+        };
+      }
+      return {
+        layout: layoutCode,
+        ok: true,
+        riskyChars: [],
+        message: 'Wszystkie znaki w STRING/STRINGLN są w 100% bezpieczne dla en-US i Polski (Programisty).'
+      };
+    }
+
+    const spec = LAYOUT_RISKY_SETS[layoutCode];
+    if (!spec) {
+      return { layout: layoutCode, ok: true, riskyChars: [], message: 'Układ nie wymaga dodatkowych korekt.' };
+    }
+
+    const found = new Set();
+    for (let i = 0; i < combined.length; i++) {
+      const ch = combined[i];
+      if (spec.chars.has(ch) || combined.charCodeAt(i) > 127) found.add(ch);
+    }
+
+    if (found.size === 0) {
+      return {
+        layout: layoutCode,
+        ok: true,
+        riskyChars: [],
+        message: `Brak znaków konfliktowych dla ${spec.label} — skrypt wpisze się poprawnie nawet przy domyślnym en-US.`
+      };
+    }
+
+    const sample = Array.from(found).slice(0, 12).join(' ');
+    return {
+      layout: layoutCode,
+      ok: false,
+      riskyChars: Array.from(found),
+      message: `Wykryto ${found.size} konfliktowych znaków (${sample}). ${spec.hint}`
+    };
+  }
+
+  // =========================================================================
+  // 5. POMOCNIKI USTAWIEŃ INDYWIDUALNYCH KAFELKA (opts)
   // =========================================================================
   function getStepOpts(step) {
     const dane = D();
@@ -308,7 +485,7 @@
   }
 
   // =========================================================================
-  // 4. KOMPILATOR INTELIGENTNYCH BLOKÓW (12 SMART BLOCKS -> DUCKYSCRIPT)
+  // 6. KOMPILATOR INTELIGENTNYCH BLOKÓW (12 SMART BLOCKS -> DUCKYSCRIPT)
   // =========================================================================
   function compileSmartStep(step, env) {
     const { os, emitText, addLine, addDelay, addSim, addWarn } = env;
@@ -357,7 +534,6 @@
         return;
       }
 
-      // Pełne okno PowerShell (bezpieczne ominięcie limitu 259 znaków Win+R)
       openWinRun();
       if (asAdmin) {
         emitText('powershell', false);
@@ -875,8 +1051,72 @@
     }
   }
 
+  // Ekstrakcja telemetrii HID (klawisze + ruch/klik myszy) dla zaawansowanego symulatora
+  function extractStepHidMeta(step, bodyLines) {
+    const keys = [];
+    let mouse = null;
+
+    if (step.type === 'MOUSEMOVE') {
+      mouse = { dx: clampInt(step.x, -127, 127, 0), dy: clampInt(step.y, -127, 127, 0), click: false, scroll: 0 };
+      keys.push('MOUSE', `${mouse.dx},${mouse.dy}`);
+      return { keys, mouse };
+    }
+    if (step.type === 'MOUSEACTION') {
+      const act = String(step.action || 'LEFTCLICK').toUpperCase();
+      mouse = {
+        dx: 0,
+        dy: 0,
+        click: act !== 'MOUSESCROLL',
+        scroll: act === 'MOUSESCROLL' ? clampInt(step.scroll, -127, 127, -3) : 0
+      };
+      keys.push(act === 'MOUSESCROLL' ? `SCROLL ${mouse.scroll}` : act);
+      return { keys, mouse };
+    }
+    if (step.type === 'HOTKEY') {
+      (Array.isArray(step.mods) ? step.mods : []).forEach((m) => keys.push(m));
+      if (step.key) keys.push(String(step.key).toUpperCase());
+      return { keys, mouse };
+    }
+    if (step.type === 'MEDIA') {
+      keys.push('MEDIA', String(step.mediaKey || 'PLAY_PAUSE').toUpperCase());
+      return { keys, mouse };
+    }
+    if (step.type === 'WAIT_FOR_BUTTON_PRESS') {
+      keys.push('FLIPPER OK');
+      return { keys, mouse };
+    }
+    if (step.type === 'DELAY') {
+      keys.push(`WAIT ${clampInt(step.ms, 0, 600000, 500)}ms`);
+      return { keys, mouse };
+    }
+    if (step.type === 'HOLD_RELEASE') {
+      keys.push(step.mode === 'RELEASE' ? 'RELEASE' : 'HOLD', String(step.key || 'SHIFT').toUpperCase());
+      return { keys, mouse };
+    }
+    if (step.type === 'ENTER') {
+      keys.push('ENTER');
+      return { keys, mouse };
+    }
+
+    // Dla Smart Blocks i STRING* — wyciągnij pierwszą akcję skrótu lub oznacz pisanie HID
+    const first = (bodyLines && bodyLines[0]) || '';
+    if (/^(GUI|CTRL|ALT|SHIFT)/i.test(first)) {
+      first.split(/[\s-]+/).slice(0, 3).forEach((t) => keys.push(t.toUpperCase()));
+    } else if (/^MEDIA\s+/i.test(first)) {
+      first.split(/\s+/).slice(0, 2).forEach((t) => keys.push(t.toUpperCase()));
+    }
+    if (bodyLines.some((ln) => /^(STRING|STRINGLN|ALTSTRING)\s+/i.test(ln))) {
+      keys.push('TYPE HID');
+    }
+    if (bodyLines.some((ln) => /^(STRINGLN|ENTER)\b/i.test(ln))) {
+      if (!keys.includes('ENTER')) keys.push('ENTER');
+    }
+
+    return { keys: keys.slice(0, 4), mouse };
+  }
+
   // =========================================================================
-  // 5. GŁÓWNY KOMPILATOR DUCKYSCRIPT 1.0 + AUDYTOR SPRZĘTOWY (MIN. 40 ms)
+  // 7. GŁÓWNY KOMPILATOR DUCKYSCRIPT 1.0 + AUDYTOR SPRZĘTOWY (MIN. 40 ms)
   // =========================================================================
   function compileScript(state) {
     const dane = D();
@@ -884,6 +1124,9 @@
       id: 'momentum', name: 'Momentum (BadKB)', bt: true, stringDelay: true, mouse: true, duckyLang: false, maxHoldKeys: 5
     };
     const h = state.header || {};
+
+    const varMap = buildVarMap(state.variables);
+    const missingVars = new Set();
 
     const lines = [];
     const simTimeline = [];
@@ -954,11 +1197,14 @@
         stepIndex: 0,
         line: `DELAY ${initDelay}`,
         delayMs: initDelay,
+        isWait: false,
+        keys: [`INIT ${initDelay}ms`],
+        mouse: null,
         simText: `[Inicjalizacja HID: ${initDelay} ms]\n`
       });
     }
 
-    // --- B. KOMPILACJA KROKÓW ---
+    // --- B. KOMPILACJA KROKÓW (Z PODSTAWIANIEM ZMIENNYCH {{VAR}}) ---
     let curCharDelay = 20;
     let lastExecMs = 0;
     let lastExecStep = null;
@@ -972,8 +1218,17 @@
 
     const steps = Array.isArray(state.steps) ? state.steps : [];
 
-    steps.forEach((step, idx) => {
-      const enabled = step.enabled !== false;
+    steps.forEach((rawStep, idx) => {
+      const enabled = rawStep.enabled !== false;
+      const stepMissingVars = new Set();
+      const step = resolveStepVariables(rawStep, varMap, enabled ? stepMissingVars : null);
+
+      if (enabled && stepMissingVars.size > 0) {
+        stepMissingVars.forEach((v) => missingVars.add(v));
+        const list = Array.from(stepMissingVars).map((v) => `{{${v}}}`).join(', ');
+        addStepWarn(step.id, `Niezdefiniowana zmienna: ${list} — dodaj ją w panelu „Zmienne projektu”.`);
+      }
+
       const opts = getStepOpts(step);
       const effPlMode = opts.plMode === 'inherit' ? state.plMode : opts.plMode;
 
@@ -1312,12 +1567,15 @@
 
       if (step.type !== 'REM' && step.type !== 'DEFAULT_DELAY' && step.type !== 'DEFAULT_STRING_DELAY') {
         const previewLine = bodyLines[0] || finalStepLines[0] || step.type;
+        const hidMeta = extractStepHidMeta(step, bodyLines);
         simTimeline.push({
           stepId: step.id,
           stepIndex: idx + 1,
           line: opts.repeat > 1 ? `${previewLine} (x${opts.repeat})` : previewLine,
           delayMs: finalStepMs,
           isWait,
+          keys: hidMeta.keys,
+          mouse: hidMeta.mouse,
           simText: opts.repeat > 1 && bodySim ? `${bodySim.trimEnd()} [x${opts.repeat}]\n` : bodySim
         });
 
@@ -1329,6 +1587,9 @@
     });
 
     // --- C. GLOBALNE KONTROLE AUDYTORA ---
+    if (missingVars.size > 0) {
+      warnings.push(`Niezdefiniowane zmienne w skrypcie: ${Array.from(missingVars).map((v) => `{{${v}}}`).join(', ')} — zdefiniuj je w panelu „Zmienne projektu”.`);
+    }
     if (holdOverflowFlag) {
       errors.push(`Sprzętowy limit Flippera: wciśnięto jednocześnie ${maxHeldReached} klawiszy przez HOLD (maksymalnie 5). Dodaj RELEASE.`);
     }
@@ -1361,7 +1622,7 @@
   }
 
   // =========================================================================
-  // 6. KOLOROWANIE SKŁADNI DUCKYSCRIPT
+  // 8. KOLOROWANIE SKŁADNI DUCKYSCRIPT
   // =========================================================================
   const HEADER_CMDS = new Set(['ID', 'BT_ID', 'BLE_ID', 'DUCKY_LANG']);
   const TIME_CMDS = new Set([
@@ -1400,26 +1661,45 @@
   }
 
   // =========================================================================
-  // 7. SYMULATOR WYKONANIA KROK PO KROKU
+  // 9. ZAAWANSOWANY SYMULATOR (PRĘDKOŚĆ 0.5x/1x/2x, PAUZA, KROK +1, WAIT OK)
   // =========================================================================
   function createSimulator(compiled, hooks = {}) {
     let stopped = false;
+    let paused = false;
+    let waitingOk = false;
+    let speed = Math.max(0.25, Math.min(4, Number(hooks.speed) || 1));
     let timerId = null;
+
     const timeline = (compiled && compiled.simTimeline) || [];
     let idx = 0;
     let buffer = '';
+    let mouseX = 0;
+    let mouseY = 0;
 
-    function stop(completed = false) {
-      if (stopped) return;
-      stopped = true;
+    function notifyState() {
+      if (typeof hooks.onStateChange === 'function') {
+        hooks.onStateChange({ paused, waitingOk, speed, stopped });
+      }
+    }
+
+    function clearPendingTimer() {
       if (timerId !== null) {
         clearTimeout(timerId);
         timerId = null;
       }
+    }
+
+    function stop(completed = false) {
+      if (stopped) return;
+      stopped = true;
+      paused = false;
+      waitingOk = false;
+      clearPendingTimer();
+      notifyState();
       if (typeof hooks.onDone === 'function') hooks.onDone(completed, buffer);
     }
 
-    function runNext() {
+    function executeCurrentStep(singleStepMode = false) {
       if (stopped) return;
       if (idx >= timeline.length) {
         stop(true);
@@ -1430,9 +1710,12 @@
       const pct = Math.round(((idx + 1) / Math.max(1, timeline.length)) * 100);
       if (item.simText) buffer += item.simText;
 
-      let waitMs = 260;
-      if (item.isWait) waitMs = 700;
-      else if (item.delayMs > 0) waitMs = Math.max(170, Math.min(850, Math.round(item.delayMs * 0.42)));
+      if (item.mouse) {
+        mouseX = Math.max(-100, Math.min(100, mouseX + (item.mouse.dx || 0)));
+        mouseY = Math.max(-100, Math.min(100, mouseY + (item.mouse.dy || 0)));
+      }
+
+      idx += 1;
 
       if (typeof hooks.onStep === 'function') {
         hooks.onStep({
@@ -1442,25 +1725,111 @@
           line: item.line,
           pct,
           output: buffer,
+          keys: item.keys || [],
+          mouse: {
+            x: mouseX,
+            y: mouseY,
+            click: Boolean(item.mouse && item.mouse.click),
+            scroll: item.mouse ? (item.mouse.scroll || 0) : 0
+          },
+          isWait: Boolean(item.isWait),
           accelerated: item.delayMs > 2000
         });
       }
 
-      idx += 1;
-      timerId = setTimeout(runNext, waitMs);
+      // Obsługa fizycznego WAIT_FOR_BUTTON_PRESS — czeka na kliknięcie OK
+      if (item.isWait && !singleStepMode) {
+        waitingOk = true;
+        clearPendingTimer();
+        notifyState();
+        if (typeof hooks.onWaitButton === 'function') hooks.onWaitButton(item);
+        return;
+      }
+
+      if (idx >= timeline.length) {
+        const endWait = Math.round(280 / speed);
+        timerId = setTimeout(() => stop(true), endWait);
+        return;
+      }
+
+      if (singleStepMode || paused) {
+        return;
+      }
+
+      let baseWaitMs = 260;
+      if (item.delayMs > 0) baseWaitMs = Math.max(180, Math.min(900, Math.round(item.delayMs * 0.44)));
+      const scaledWait = Math.max(85, Math.round(baseWaitMs / speed));
+      timerId = setTimeout(() => executeCurrentStep(false), scaledWait);
+    }
+
+    function pause() {
+      if (stopped || paused) return;
+      paused = true;
+      clearPendingTimer();
+      notifyState();
+    }
+
+    function resume() {
+      if (stopped || (!paused && !waitingOk)) return;
+      paused = false;
+      waitingOk = false;
+      notifyState();
+      timerId = setTimeout(() => executeCurrentStep(false), 90);
+    }
+
+    function togglePause() {
+      if (waitingOk) {
+        confirmWaitOk();
+      } else if (paused) {
+        resume();
+      } else {
+        pause();
+      }
+    }
+
+    function confirmWaitOk() {
+      if (stopped || !waitingOk) return;
+      waitingOk = false;
+      notifyState();
+      if (!paused) {
+        timerId = setTimeout(() => executeCurrentStep(false), 90);
+      }
+    }
+
+    function stepOnce() {
+      if (stopped) return;
+      clearPendingTimer();
+      waitingOk = false;
+      paused = true;
+      notifyState();
+      executeCurrentStep(true);
+    }
+
+    function setSpeed(nextSpeed) {
+      speed = Math.max(0.25, Math.min(4, Number(nextSpeed) || 1));
+      notifyState();
     }
 
     if (timeline.length === 0) {
       setTimeout(() => stop(true), 50);
     } else {
-      timerId = setTimeout(runNext, 120);
+      timerId = setTimeout(() => executeCurrentStep(false), 120);
     }
 
-    return { stop: () => stop(false) };
+    return {
+      stop: () => stop(false),
+      pause,
+      resume,
+      togglePause,
+      stepOnce,
+      confirmWaitOk,
+      setSpeed,
+      getStatus: () => ({ paused, waitingOk, speed, stopped })
+    };
   }
 
   // =========================================================================
-  // 8. IMPORT .TXT (DUCKYSCRIPT) ORAZ .JSON (V1 i V2)
+  // 10. IMPORT .TXT (DUCKYSCRIPT) ORAZ .JSON (V1 / V2 / V3)
   // =========================================================================
   function parseDuckyTxt(rawText, currentHeader = {}) {
     const dane = D();
@@ -1488,7 +1857,6 @@
       const trimmed = rawLines[i].trim();
       if (!trimmed) continue;
 
-      // Automatyczne pomijanie sygnatury i ukrytego znaku wodnego przy ponownym imporcie
       if (trimmed.startsWith(WATERMARK_PREFIX) || trimmed === VISIBLE_SIGNATURE) {
         continue;
       }
@@ -1624,6 +1992,7 @@
       plMode: state.plMode,
       filename: state.filename,
       header: state.header,
+      variables: normalizeVariables(state.variables),
       steps: state.steps
     }, null, 2);
   }
@@ -1641,7 +2010,7 @@
   }
 
   // =========================================================================
-  // 9. EKSPORT PLIKÓW (UTF-8 BEZ BOM, LF \n) I SLOTY W LOCALSTORAGE
+  // 11. EKSPORT PLIKÓW (.TXT, MULTI-OS 3×.TXT, .JSON) I SLOTY W LOCALSTORAGE
   // =========================================================================
   function triggerBrowserDownload(contentStr, fullFilename, mime) {
     const normalized = String(contentStr || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
@@ -1661,6 +2030,29 @@
     const clean = sanitizeFilename(filename);
     triggerBrowserDownload(text, `${clean}.txt`, 'text/plain;charset=utf-8');
     return `${clean}.txt`;
+  }
+
+  function downloadMultiOsBundle(state) {
+    const baseName = sanitizeFilename(state.filename);
+    const targets = ['windows', 'macos', 'linux'];
+    const generated = [];
+
+    targets.forEach((targetOs, idx) => {
+      const clonedState = Object.assign({}, state, {
+        os: targetOs,
+        filename: `${baseName}_${targetOs}`
+      });
+      const compiled = compileScript(clonedState);
+      if (!compiled.text.trim()) return;
+      const exportPayload = buildExportScript(clonedState, compiled);
+      const fname = `${baseName}_${targetOs}.txt`;
+      generated.push(fname);
+      setTimeout(() => {
+        triggerBrowserDownload(exportPayload, fname, 'text/plain;charset=utf-8');
+      }, idx * 280);
+    });
+
+    return generated;
   }
 
   function downloadJsonFile(state, filename) {
@@ -1694,6 +2086,7 @@
         plMode: state.plMode,
         filename: state.filename,
         header: JSON.parse(JSON.stringify(state.header)),
+        variables: normalizeVariables(state.variables),
         steps: JSON.parse(JSON.stringify(state.steps))
       }
     };
@@ -1729,12 +2122,15 @@
     escHtml,
     formatHotkeyLine,
     isStepSupportedByFw,
+    normalizeVariables,
     getStepOpts,
     hasCustomOpts,
     getStepOptBadges,
     buildWatermarkMeta,
     buildExportScript,
     decodeWatermark,
+    verifyWatermark,
+    inspectKeyboardLayout,
     compileScript,
     highlightDuckyHtml,
     createSimulator,
@@ -1742,6 +2138,7 @@
     serializeProjectJson,
     parseProjectJson,
     downloadTxtFile,
+    downloadMultiOsBundle,
     downloadJsonFile,
     listSavedSlots,
     saveSlot,
