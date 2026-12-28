@@ -1,9 +1,10 @@
 /* ==========================================================================
-   MECEPY BadUSB / BadKB Studio v3.0 — Interaktywny Virtual Flipper OS
-   Plik: badusb-flipper-os.js (Etap 7/12 — Pełny system operacyjny na ekranie
-   LCD 512×256×DPR: Pulpit z delfinem, Paszport XP, Menu Główne, BadKB spięty
-   z edytorem i symulatorem, przeglądarka /ext/badusb/, Sub-GHz, NFC, RFID,
-   Infrared z fizycznym błyskiem IR, GPIO + LED, iButton, U2F, Settings, Snake)
+   MECEPY BadUSB / BadKB Studio v4.0 — Interaktywny Virtual Flipper OS
+   Plik: badusb-flipper-os.js (Etap 5/9 v4.0 — Pełny system na LCD 512×256×DPR:
+   sterowanie klawiaturą w trybie pełnoekranowym WASD/Strzałki/Enter/Backspace
+   z fizycznym podświetleniem przycisków SVG, 5 palet LCD z Stealth Red,
+   eksport ekranu LCD do PNG, 13 aplikacji w tym WiFi Marauder ESP32, BadKB
+   spięty z edytorem, Sub-GHz, NFC/RFID, Infrared z błyskiem IR, GPIO, Snake)
    Autor: Mecepy / by Mecepy Studio (https://mecepy.github.io/)
    Eksport globalny: window.BadUSBFlipperOS
    ========================================================================== */
@@ -20,12 +21,13 @@
   function A() { return window.BadUSBAudio || null; }
 
   // =========================================================================
-  // 1. PALETY PODŚWIETLENIA LCD I TRWAŁE USTAWIENIA OS
+  // 1. PALETY PODŚWIETLENIA LCD (5 TRYBÓW) I TRWAŁE USTAWIENIA OS
   // =========================================================================
   const LCD_THEMES = Object.freeze([
     { id: 'amber',   name: 'Amber Classic',  bg0: '#ffa828', bg1: '#ff8a08', bg2: '#e26a00', ink: '#1a0d00', dim: 'rgba(26,13,0,0.48)' },
     { id: 'green',   name: 'Matrix Green',   bg0: '#65f59c', bg1: '#2fd673', bg2: '#1ca856', ink: '#061a0e', dim: 'rgba(6,26,14,0.48)' },
     { id: 'cyan',    name: 'Cyber Ice',      bg0: '#7ce3ff', bg1: '#38bdf8', bg2: '#0ea5e9', ink: '#061420', dim: 'rgba(6,20,32,0.48)' },
+    { id: 'red',     name: 'Stealth Red',    bg0: '#ff6b6b', bg1: '#dc2626', bg2: '#991b1b', ink: '#1f0505', dim: 'rgba(31,5,5,0.48)' },
     { id: 'invert',  name: 'Dark Inverted',  bg0: '#1b140d', bg1: '#120d08', bg2: '#090705', ink: '#ff961c', dim: 'rgba(255,150,28,0.48)' }
   ]);
 
@@ -52,8 +54,9 @@
     const curInLvl = xpTotal % 120;
     const pct = Math.min(100, Math.round((curInLvl / 120) * 100));
     let mood = 'Focused';
-    if (lvl >= 10) mood = 'Cyber Legend';
-    else if (lvl >= 5) mood = 'Pro Hacker';
+    if (lvl >= 12) mood = 'Tactical Ghost';
+    else if (lvl >= 8) mood = 'Cyber Legend';
+    else if (lvl >= 4) mood = 'Pro Operator';
     else if (lvl >= 2) mood = 'Happy';
     return { lvl, xp: xpTotal, nextXp: 120 - curInLvl, pct, mood };
   }
@@ -65,8 +68,22 @@
     saveJson(XP_KEY, xpTotal);
   }
 
+  function getThemeInfo() {
+    const cur = LCD_THEMES[osPrefs.themeIdx] || LCD_THEMES[0];
+    return Object.assign({ index: osPrefs.themeIdx, count: LCD_THEMES.length }, cur);
+  }
+
+  function cycleTheme(delta = 1) {
+    osPrefs.themeIdx = (osPrefs.themeIdx + delta + LCD_THEMES.length) % LCD_THEMES.length;
+    saveJson(PREFS_KEY, osPrefs);
+    const info = getThemeInfo();
+    showLcdToast(`LCD: ${info.name}`, 1300);
+    drawFrame(performance.now());
+    return info;
+  }
+
   // =========================================================================
-  // 2. PIKSELOWE BITMAPY (DELFIN, IKONY MENU, KŁÓDKA, KARTA SD)
+  // 2. PIKSELOWE BITMAPY I KATALOG 13 APLIKACJI MENU GŁÓWNEGO
   // =========================================================================
   const DOLPHIN_FRAMES = [
     [
@@ -120,18 +137,19 @@
   ];
 
   const MENU_ITEMS = Object.freeze([
-    { id: 'badkb',    label: 'BadKB / BadUSB', tag: 'LIVE',  desc: 'Uruchom obecny skrypt' },
-    { id: 'subghz',   label: 'Sub-GHz',        tag: 'RF',    desc: 'Analizator 315/433/868' },
-    { id: 'nfc',      label: 'NFC 13.56 MHz',  tag: 'TAG',   desc: 'Skanuj i emuluj MIFARE' },
-    { id: 'rfid',     label: '125 kHz RFID',   tag: 'LF',    desc: 'Odczyt kart EM4100' },
-    { id: 'infrared', label: 'Infrared',       tag: 'IR',    desc: 'Uniwersalny pilot + LED' },
-    { id: 'gpio',     label: 'GPIO & LED',     tag: 'PIN',   desc: 'Steruj pinami i diodą' },
-    { id: 'ibutton',  label: 'iButton',        tag: '1-W',   desc: 'Klucze Dallas DS1990A' },
-    { id: 'u2f',      label: 'U2F Token',      tag: 'KEY',   desc: 'Klucz sprzętowy FIDO' },
-    { id: 'browser',  label: 'Browser /ext',   tag: 'SD',    desc: 'Sloty i pliki microSD' },
-    { id: 'snake',    label: 'Apps: Snake',    tag: 'GAME',  desc: 'Pikselowy Wąż (+XP)' },
-    { id: 'settings', label: 'Settings',       tag: 'CFG',   desc: 'Kolor LCD, siatka, FW' },
-    { id: 'about',    label: 'About Mecepy',   tag: 'v3.0',  desc: 'Informacje o systemie' }
+    { id: 'badkb',    label: 'BadKB / BadUSB',  tag: 'LIVE', desc: 'Uruchom obecny skrypt' },
+    { id: 'subghz',   label: 'Sub-GHz',         tag: 'RF',   desc: 'Analizator 315/433/868' },
+    { id: 'wifi',     label: 'WiFi Marauder',   tag: 'ESP',  desc: 'Skaner 2.4 GHz i pakiety' },
+    { id: 'nfc',      label: 'NFC 13.56 MHz',   tag: 'TAG',  desc: 'Skanuj i emuluj MIFARE' },
+    { id: 'rfid',     label: '125 kHz RFID',    tag: 'LF',   desc: 'Odczyt kart EM4100' },
+    { id: 'infrared', label: 'Infrared',        tag: 'IR',   desc: 'Uniwersalny pilot + LED' },
+    { id: 'gpio',     label: 'GPIO & LED',      tag: 'PIN',  desc: 'Steruj pinami i diodą' },
+    { id: 'ibutton',  label: 'iButton',         tag: '1-W',  desc: 'Klucze Dallas DS1990A' },
+    { id: 'u2f',      label: 'U2F Token',       tag: 'KEY',  desc: 'Klucz sprzętowy FIDO' },
+    { id: 'browser',  label: 'Browser /ext',    tag: 'SD',   desc: 'Sloty i pliki microSD' },
+    { id: 'snake',    label: 'Apps: Snake',     tag: 'GAME', desc: 'Pikselowy Wąż (+XP)' },
+    { id: 'settings', label: 'Settings',        tag: 'CFG',  desc: '5 palet LCD, siatka, FW' },
+    { id: 'about',    label: 'About / System',  tag: 'v4.0', desc: 'Telemetria i informacje' }
   ]);
 
   // =========================================================================
@@ -141,6 +159,9 @@
   let canvasEl = null;
   let rafId = null;
   let lastDrawTs = 0;
+  let keyboardForced = false;
+  let keyboardBound = false;
+  const btnFlashTimers = Object.create(null);
 
   let callbacks = {
     onRunSimulation: null,
@@ -171,6 +192,8 @@
     usbConnected: false,
     usbDeviceName: '',
     usbBatteryPct: null,
+    usbBatteryVolts: null,
+    usbSdFreeLabel: '',
     simRunning: false,
     simWaitingOk: false,
     simLine: '',
@@ -181,7 +204,7 @@
   let prevSimRunning = false;
 
   const os = {
-    screen: 'desktop', // desktop | menu | passport | quick | locked | badkb | browser | subghz | nfc | rfid | infrared | gpio | ibutton | u2f | snake | settings | about
+    screen: 'desktop',
     menuIdx: 0,
     badkbIdx: 0,
     quickIdx: 0,
@@ -192,10 +215,22 @@
     toastUntil: 0,
 
     // Sub-GHz
-    subMode: 0, // 0=Analyzer, 1=Read, 2=RAW
+    subMode: 0,
     subFreqIdx: 1,
     subFreqs: ['315.00', '433.92', '868.35'],
     subCaptured: null,
+
+    // WiFi Marauder (ESP32 GPIO Devboard)
+    wifiMode: 0, // 0=Scan AP, 1=Channels, 2=Monitor
+    wifiSelIdx: 0,
+    wifiPktCount: 142,
+    wifiAps: [
+      { ssid: 'MECEPY_LAB_5G',  ch: 1,  rssi: -41, enc: 'WPA3' },
+      { ssid: 'Flipper_AP_24',  ch: 6,  rssi: -54, enc: 'WPA2' },
+      { ssid: 'CyberDesk_IoT',  ch: 11, rssi: -68, enc: 'WPA2' },
+      { ssid: 'Office_Guest',   ch: 3,  rssi: -76, enc: 'OPEN' },
+      { ssid: 'Hidden_Mesh_02', ch: 9,  rssi: -82, enc: 'WPA2' }
+    ],
 
     // NFC / RFID
     nfcScanning: true,
@@ -227,7 +262,7 @@
     ledColorIdx: 0,
 
     // iButton / U2F
-    ibState: 'idle', // idle | read | emulate
+    ibState: 'idle',
     ibKey: '01:A4:7C:22:9F:00:00:5D',
     u2fAuthedUntil: 0,
 
@@ -245,7 +280,7 @@
     }
   };
 
-  function showLcdToast(msg, ms = 1800) {
+  function showLcdToast(msg, ms = 1750) {
     os.toastMsg = String(msg || '');
     os.toastUntil = performance.now() + ms;
   }
@@ -280,7 +315,7 @@
   function stepSnake(now) {
     const sn = os.snake;
     if (!sn.alive) return;
-    const speedMs = Math.max(78, 155 - sn.score * 4);
+    const speedMs = Math.max(75, 152 - sn.score * 4);
     if (now - sn.lastStepTs < speedMs) return;
     sn.lastStepTs = now;
 
@@ -317,7 +352,7 @@
     const graf = G();
     if (!graf || !mountEl) return;
 
-    const rfScreens = new Set(['subghz', 'nfc', 'rfid']);
+    const rfScreens = new Set(['subghz', 'wifi', 'nfc', 'rfid']);
     const rfOn = rfScreens.has(os.screen) || extInfo.headerMode === 'bt';
 
     let ledColor = '#22c55e';
@@ -325,7 +360,7 @@
       ledColor = os.ledColors[os.ledColorIdx];
     } else if (os.screen === 'u2f' && performance.now() < os.u2fAuthedUntil) {
       ledColor = '#22c55e';
-    } else if (os.screen === 'u2f') {
+    } else if (os.screen === 'u2f' || os.screen === 'wifi') {
       ledColor = '#38bdf8';
     } else if (os.screen === 'subghz' || os.nfcEmulating || os.rfidEmulating) {
       ledColor = '#38bdf8';
@@ -345,8 +380,111 @@
     });
   }
 
+  // Wizualne podświetlenie fizycznego przycisku na obudowie SVG (np. przy sterowaniu klawiaturą)
+  function flashShellButton(btnName, ms = 135) {
+    if (!mountEl || !btnName) return;
+    const btnEl = mountEl.querySelector(`[data-flp-btn="${btnName}"]`);
+    if (!btnEl) return;
+
+    if (btnFlashTimers[btnName]) clearTimeout(btnFlashTimers[btnName]);
+    btnEl.classList.add('is-pressed');
+    btnFlashTimers[btnName] = setTimeout(() => {
+      btnEl.classList.remove('is-pressed');
+      delete btnFlashTimers[btnName];
+    }, ms);
+  }
+
   // =========================================================================
-  // 4. OBSŁUGA 6 PRZYCISKÓW OBUDOWY (UP / DOWN / LEFT / RIGHT / OK / BACK)
+  // 4. STEROWANIE KLAWIATURĄ W TRYBIE PEŁNOEKRANOWYM (DESK MODE)
+  // =========================================================================
+  function isKeyboardControlActive() {
+    const graf = G();
+    return keyboardForced || Boolean(graf && typeof graf.isFullscreen === 'function' && graf.isFullscreen());
+  }
+
+  function bindKeyboardControl() {
+    if (keyboardBound) return;
+    keyboardBound = true;
+
+    document.addEventListener('keydown', (e) => {
+      if (!isKeyboardControlActive()) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.target && e.target.closest('input, textarea, select')) return;
+
+      const key = e.key;
+      const lower = key.toLowerCase();
+      let mapped = null;
+      let isLong = false;
+
+      if (key === 'ArrowUp' || lower === 'w') mapped = 'up';
+      else if (key === 'ArrowDown' || lower === 's') mapped = 'down';
+      else if (key === 'ArrowLeft' || lower === 'a') mapped = 'left';
+      else if (key === 'ArrowRight' || lower === 'd') mapped = 'right';
+      else if (key === 'Enter' || key === ' ') mapped = 'ok';
+      else if (key === 'Backspace') {
+        mapped = 'back';
+        isLong = Boolean(e.shiftKey);
+      }
+
+      if (!mapped) return;
+      e.preventDefault();
+      e.stopPropagation();
+
+      const aud = A();
+      if (aud && typeof aud.playDpadClick === 'function') aud.playDpadClick();
+      flashShellButton(mapped, 140);
+      handleButton(mapped, isLong);
+    });
+  }
+
+  function setKeyboardActive(next) {
+    keyboardForced = Boolean(next);
+  }
+
+  // =========================================================================
+  // 5. EKSPORT ZRZUTU EKRANU LCD DO PNG (CZYSTA KLATKA BEZ TOASTA)
+  // =========================================================================
+  function exportScreenshot(filename = '') {
+    if (!canvasEl) return '';
+    // Odrysuj czystą klatkę bez tymczasowego komunikatu toast
+    const savedToast = os.toastMsg;
+    const savedUntil = os.toastUntil;
+    os.toastMsg = '';
+    os.toastUntil = 0;
+    drawFrame(performance.now());
+
+    const baseName = filename || `flipper_${os.screen}_${extInfo.filename || 'lcd'}`;
+    let outName = '';
+    const graf = G();
+    if (graf && typeof graf.exportLcdPng === 'function') {
+      outName = graf.exportLcdPng(mountEl, baseName);
+    } else {
+      try {
+        const clean = String(baseName).replace(/[^a-zA-Z0-9_\-.]/g, '_');
+        outName = `${clean}.png`;
+        const a = document.createElement('a');
+        a.download = outName;
+        a.href = canvasEl.toDataURL('image/png');
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+      } catch (_e) {
+        outName = '';
+      }
+    }
+
+    os.toastMsg = savedToast;
+    os.toastUntil = savedUntil;
+    if (outName) {
+      addXp(3);
+      showLcdToast('ZAPISANO ZRZUT PNG', 1400);
+      drawFrame(performance.now());
+    }
+    return outName;
+  }
+
+  // =========================================================================
+  // 6. OBSŁUGA 6 PRZYCISKÓW OBUDOWY (UP / DOWN / LEFT / RIGHT / OK / BACK)
   // =========================================================================
   function getBrowserEntries() {
     const list = [
@@ -364,7 +502,6 @@
   }
 
   function handleButton(btn, isLong = false) {
-    // 1. Obsługa aktywnej symulacji skryptu (priorytet najwyższy)
     if (extInfo.simRunning) {
       if (btn === 'back') {
         if (typeof callbacks.onStopSimulation === 'function') callbacks.onStopSimulation();
@@ -379,10 +516,10 @@
       return;
     }
 
-    // Długie BACK z dowolnej aplikacji -> szybki powrót na Pulpit
     if (btn === 'back' && isLong && os.screen !== 'locked') {
       os.screen = 'desktop';
       syncShellHardware();
+      drawFrame(performance.now());
       return;
     }
 
@@ -402,11 +539,9 @@
       }
 
       case 'desktop': {
-        if (btn === 'ok') {
-          os.screen = 'menu';
-        } else if (btn === 'right') {
-          os.screen = 'passport';
-        } else if (btn === 'down') {
+        if (btn === 'ok') os.screen = 'menu';
+        else if (btn === 'right') os.screen = 'passport';
+        else if (btn === 'down') {
           os.browserIdx = 0;
           os.screen = 'browser';
         } else if (btn === 'left') {
@@ -445,8 +580,7 @@
             if (typeof callbacks.onToggleHeaderBt === 'function') callbacks.onToggleHeaderBt();
             showLcdToast('Przelaczono USB / BT');
           } else if (os.quickIdx === 2) {
-            if (typeof callbacks.onToggleMute === 'function') callbacks.onToggleMute();
-            showLcdToast('Przelaczono Audio');
+            cycleTheme(1);
           } else {
             os.lockPresses = 0;
             os.screen = 'locked';
@@ -531,9 +665,28 @@
             key: `0x${hex}`
           };
           addXp(8);
-          const aud = A();
-          if (aud) aud.playUi('success');
+          if (A()) A().playUi('success');
           showLcdToast(`Przechwycono ${os.subCaptured.key}`);
+        }
+        break;
+      }
+
+      case 'wifi': {
+        if (btn === 'back') os.screen = 'menu';
+        else if (btn === 'left') os.wifiMode = (os.wifiMode + 2) % 3;
+        else if (btn === 'right') os.wifiMode = (os.wifiMode + 1) % 3;
+        else if (btn === 'up') os.wifiSelIdx = (os.wifiSelIdx - 1 + os.wifiAps.length) % os.wifiAps.length;
+        else if (btn === 'down') os.wifiSelIdx = (os.wifiSelIdx + 1) % os.wifiAps.length;
+        else if (btn === 'ok') {
+          // Odświeżenie skanu RSSI (czysta symulacja laboratoryjna)
+          os.wifiAps.forEach((ap) => {
+            const delta = Math.floor(Math.random() * 9) - 4;
+            ap.rssi = Math.max(-92, Math.min(-32, ap.rssi + delta));
+          });
+          os.wifiPktCount += 24 + Math.floor(Math.random() * 45);
+          addXp(5);
+          if (A()) A().playUi('success');
+          showLcdToast(`Skan 2.4GHz OK (${os.wifiAps.length} AP)`);
         }
         break;
       }
@@ -548,8 +701,7 @@
             os.nfcTag = { type: 'MIFARE Classic 1K', uid };
             os.nfcScanning = false;
             addXp(8);
-            const aud = A();
-            if (aud) aud.playUi('success');
+            if (A()) A().playUi('success');
             showLcdToast('Odczytano tag NFC!');
           } else {
             os.nfcEmulating = !os.nfcEmulating;
@@ -573,8 +725,7 @@
             os.rfidTag = { proto: 'EM4100 (125 kHz)', uid };
             os.rfidScanning = false;
             addXp(6);
-            const aud = A();
-            if (aud) aud.playUi('success');
+            if (A()) A().playUi('success');
             showLcdToast('Odczytano karte RFID!');
           } else {
             os.rfidEmulating = !os.rfidEmulating;
@@ -605,8 +756,7 @@
           addXp(4);
           const graf = G();
           if (graf && mountEl) graf.flashIr(mountEl, 340);
-          const aud = A();
-          if (aud) aud.playUi('toggle');
+          if (A()) A().playUi('toggle');
           showLcdToast(`IR TX: ${os.irButtons[os.irBtnIdx]}`);
         }
         break;
@@ -644,8 +794,7 @@
             const b = () => Math.floor(Math.random() * 256).toString(16).toUpperCase().padStart(2, '0');
             os.ibKey = `01:${b()}:${b()}:${b()}:${b()}:00:00:${b()}`;
             addXp(5);
-            const aud = A();
-            if (aud) aud.playUi('success');
+            if (A()) A().playUi('success');
           } else if (os.ibState === 'read') {
             os.ibState = 'emulate';
           } else {
@@ -660,8 +809,7 @@
         else if (btn === 'ok') {
           os.u2fAuthedUntil = performance.now() + 2200;
           addXp(6);
-          const aud = A();
-          if (aud) aud.playUi('success');
+          if (A()) A().playUi('success');
           showLcdToast('Token U2F potwierdzony!');
         }
         break;
@@ -694,9 +842,7 @@
           os.settingsIdx = (os.settingsIdx + 1) % 4;
         } else if (btn === 'ok' || btn === 'left' || btn === 'right') {
           if (os.settingsIdx === 0) {
-            const delta = btn === 'left' ? -1 : 1;
-            osPrefs.themeIdx = (osPrefs.themeIdx + delta + LCD_THEMES.length) % LCD_THEMES.length;
-            saveJson(PREFS_KEY, osPrefs);
+            cycleTheme(btn === 'left' ? -1 : 1);
           } else if (os.settingsIdx === 1) {
             osPrefs.gridLines = !osPrefs.gridLines;
             saveJson(PREFS_KEY, osPrefs);
@@ -741,7 +887,7 @@
   }
 
   // =========================================================================
-  // 5. POMOCNIKI RYSOWANIA LCD (512×256 × DPR)
+  // 7. POMOCNIKI RYSOWANIA LCD (512×256 × DPR)
   // =========================================================================
   function trunc(str, maxLen) {
     const s = String(str || '');
@@ -767,12 +913,10 @@
     ctx.textBaseline = 'middle';
     ctx.fillText(titleLeft, 12, 20);
 
-    // Zegar lub etykieta po prawej
     ctx.textAlign = 'right';
     ctx.fillText(rightText, LCD_W - 76, 20);
     ctx.textAlign = 'left';
 
-    // Ikona baterii (używa prawdziwego % z USB jeśli podłączony Flipper)
     const batPct = extInfo.usbBatteryPct != null ? extInfo.usbBatteryPct : 92;
     const bars = Math.max(1, Math.min(3, Math.ceil(batPct / 33)));
     ctx.strokeStyle = th.bg0;
@@ -800,7 +944,7 @@
   }
 
   // =========================================================================
-  // 6. RENDEROWANIE POSZCZEGÓLNYCH EKRANÓW VIRTUAL FLIPPER OS
+  // 8. RENDEROWANIE POSZCZEGÓLNYCH EKRANÓW VIRTUAL FLIPPER OS
   // =========================================================================
   function renderDesktop(ctx, th, now) {
     const d = new Date();
@@ -809,12 +953,10 @@
     const fwShort = extInfo.firmware === 'ofw' ? 'OFW' : (extInfo.firmware === 'unleashed' ? 'UNLSH' : 'MNTM');
     drawStatusBar(ctx, th, `${fwShort} · ${modeTag}`, clock);
 
-    // Animowany delfin
     const frameIdx = Math.floor(now / 520) % DOLPHIN_FRAMES.length;
     const bob = Math.round(Math.sin(now * 0.004) * 5);
     drawBitmap(ctx, DOLPHIN_FRAMES[frameIdx], 28, 72 + bob, 6.2, th.ink);
 
-    // Dymek / karta statusu po prawej
     ctx.strokeStyle = th.ink;
     ctx.lineWidth = 2.8;
     ctx.strokeRect(228, 52, 266, 118);
@@ -836,11 +978,10 @@
     ctx.font = '700 13px "JetBrains Mono", Consolas, monospace';
     ctx.fillText(badgeTxt, 248, 153);
 
-    // Skróty kierunkowe pulpitu
     ctx.fillStyle = th.ink;
     ctx.font = '700 14px "JetBrains Mono", Consolas, monospace';
     ctx.fillText('[^] LOCK   [v] /ext   [<] QUICK', 18, 196);
-    drawFooterBar(ctx, th, '[OK] MENU GLOWNE', '[>] PASZPORT · [BACK] BADKB');
+    drawFooterBar(ctx, th, '[OK] MENU (13 APPS)', '[>] PASZPORT · [BACK] BADKB');
   }
 
   function renderLocked(ctx, th) {
@@ -859,7 +1000,6 @@
     const lv = getLevelInfo();
     drawStatusBar(ctx, th, 'PASSPORT', `LVL ${lv.lvl}`);
 
-    // Ramka avatara delfina
     ctx.strokeStyle = th.ink;
     ctx.lineWidth = 3;
     ctx.strokeRect(18, 54, 152, 122);
@@ -875,7 +1015,6 @@
     ctx.fillText(`Poziom:  ${lv.lvl}  (${lv.xp} XP)`, 186, 128);
     ctx.fillText(`Snake:   Best ${snakeBest}`, 186, 154);
 
-    // Pasek XP
     ctx.strokeRect(18, 190, LCD_W - 36, 20);
     ctx.fillRect(22, 194, Math.round(((LCD_W - 44) * lv.pct) / 100), 12);
 
@@ -887,7 +1026,7 @@
     const items = [
       'Uruchom symulacje BadKB',
       `Przelacz HID (${extInfo.headerMode === 'bt' ? 'BT -> USB' : 'USB -> BT'})`,
-      `Dzwiek Studio (${A() && A().isMuted() ? 'WYCISZONY' : 'WLACZONY'})`,
+      `Zmien kolor LCD (${getThemeInfo().name})`,
       'Zablokuj Flippera'
     ];
     items.forEach((lbl, i) => {
@@ -900,7 +1039,7 @@
         ctx.fillStyle = th.ink;
       }
       ctx.font = '700 17px "JetBrains Mono", Consolas, monospace';
-      ctx.fillText(`${i === os.quickIdx ? '>' : ' '} ${lbl}`, 26, y + 1);
+      ctx.fillText(`${i === os.quickIdx ? '>' : ' '} ${trunc(lbl, 34)}`, 26, y + 1);
     });
     drawFooterBar(ctx, th, '[OK] WYKONAJ', '[BACK] PULPIT');
   }
@@ -936,12 +1075,11 @@
       }
     }
 
-    // Pasek przewijania (Scrollbar)
     const sbX = LCD_W - 14;
     ctx.strokeStyle = th.ink;
     ctx.lineWidth = 2;
     ctx.strokeRect(sbX, 50, 6, 162);
-    const thumbH = Math.max(22, Math.round(162 / MENU_ITEMS.length * visible));
+    const thumbH = Math.max(20, Math.round((162 / MENU_ITEMS.length) * visible));
     const thumbY = 50 + Math.round(((162 - thumbH) * os.menuIdx) / Math.max(1, MENU_ITEMS.length - 1));
     ctx.fillStyle = th.ink;
     ctx.fillRect(sbX, thumbY, 6, thumbH);
@@ -987,7 +1125,6 @@
       return;
     }
 
-    // Widok gotowego skryptu BadKB
     drawBitmap(ctx, PIX_KB, 18, 56, 5.2, th.ink);
     ctx.fillStyle = th.ink;
     ctx.font = '700 20px "JetBrains Mono", Consolas, monospace';
@@ -1052,7 +1189,6 @@
     drawStatusBar(ctx, th, `SUB-GHZ · ${modeNames[os.subMode]}`, `${os.subFreqs[os.subFreqIdx]}M`);
 
     if (os.subMode === 0) {
-      // Żywy analizator RSSI
       ctx.strokeStyle = th.ink;
       ctx.lineWidth = 2.5;
       ctx.strokeRect(18, 50, LCD_W - 36, 118);
@@ -1083,7 +1219,6 @@
         ctx.fillText('Wcisnij [OK], aby zasymulowac odczyt.', 18, 154);
       }
     } else {
-      // RAW scrolling waveform
       ctx.strokeStyle = th.ink;
       ctx.lineWidth = 2.5;
       ctx.strokeRect(18, 52, LCD_W - 36, 122);
@@ -1100,13 +1235,73 @@
     drawFooterBar(ctx, th, '[</>] TRYB  [^/v] PASMO', '[OK] CAPTURE');
   }
 
+  function renderWifiMarauder(ctx, th, now) {
+    const modeNames = ['SCAN AP', 'CHANNELS', 'PKT MON'];
+    drawStatusBar(ctx, th, `ESP32 · ${modeNames[os.wifiMode]}`, '2.4GHz');
+
+    if (os.wifiMode === 0) {
+      const visible = 4;
+      const start = Math.max(0, Math.min(os.wifiAps.length - visible, os.wifiSelIdx - 1));
+      for (let i = 0; i < visible; i++) {
+        const idx = start + i;
+        const ap = os.wifiAps[idx];
+        if (!ap) continue;
+        const y = 52 + i * 40;
+        const sel = idx === os.wifiSelIdx;
+        if (sel) {
+          ctx.fillStyle = th.ink;
+          ctx.fillRect(14, y - 4, LCD_W - 28, 34);
+          ctx.fillStyle = th.bg0;
+        } else {
+          ctx.fillStyle = th.ink;
+        }
+        ctx.font = '700 16px "JetBrains Mono", Consolas, monospace';
+        ctx.fillText(trunc(ap.ssid, 16), 22, y + 13);
+        ctx.textAlign = 'right';
+        ctx.font = '600 14px "JetBrains Mono", Consolas, monospace';
+        ctx.fillText(`CH${String(ap.ch).padStart(2, '0')} ${ap.rssi}dBm ${ap.enc}`, LCD_W - 22, y + 13);
+        ctx.textAlign = 'left';
+      }
+    } else if (os.wifiMode === 1) {
+      // Widmo kanałów WiFi 1..13
+      ctx.strokeStyle = th.ink;
+      ctx.lineWidth = 2.4;
+      ctx.strokeRect(18, 50, LCD_W - 36, 120);
+      ctx.fillStyle = th.ink;
+      for (let ch = 1; ch <= 13; ch++) {
+        const matching = os.wifiAps.filter((a) => Math.abs(a.ch - ch) <= 1);
+        const base = matching.length > 0 ? 0.45 + matching.length * 0.2 : 0.12;
+        const jitter = 0.12 * Math.abs(Math.sin(now * 0.005 + ch * 1.1));
+        const h = Math.min(104, Math.round((base + jitter) * 96));
+        const x = 28 + (ch - 1) * 35;
+        ctx.fillRect(x, 166 - h, 24, h);
+        ctx.font = '700 12px "JetBrains Mono", Consolas, monospace';
+        ctx.fillText(String(ch), x + 5, 188);
+      }
+    } else {
+      // Monitor ramek Beacon / Probe
+      const livePkts = os.wifiPktCount + Math.floor((now / 260) % 90);
+      ctx.fillStyle = th.ink;
+      ctx.font = '700 18px "JetBrains Mono", Consolas, monospace';
+      ctx.fillText(`PROMISCUOUS MONITOR · CH ${os.wifiAps[os.wifiSelIdx].ch}`, 18, 68);
+      ctx.strokeStyle = th.ink;
+      ctx.lineWidth = 2.4;
+      ctx.strokeRect(18, 86, LCD_W - 36, 108);
+      ctx.font = '600 15px "JetBrains Mono", Consolas, monospace';
+      ctx.fillText(`BEACON FRAMES: ${livePkts}`, 30, 112);
+      ctx.fillText(`PROBE REQ:     ${Math.floor(livePkts * 0.34)}`, 30, 138);
+      ctx.fillText(`TARGET SSID:   ${trunc(os.wifiAps[os.wifiSelIdx].ssid, 18)}`, 30, 164);
+    }
+
+    drawFooterBar(ctx, th, '[</>] TRYB  [^/v] AP', '[OK] SKANUJ');
+  }
+
   function renderNfcOrRfid(ctx, th, now, isNfc) {
     const title = isNfc ? 'NFC · 13.56 MHz' : 'RFID · 125 kHz';
     const tag = isNfc ? os.nfcTag : os.rfidTag;
     const emu = isNfc ? os.nfcEmulating : os.rfidEmulating;
     drawStatusBar(ctx, th, title, emu ? 'EMULATE' : (tag ? 'READ OK' : 'SCAN'));
 
-    // Koncentryczne fale skanowania po lewej
     ctx.strokeStyle = th.ink;
     ctx.lineWidth = 3;
     const cx = 86;
@@ -1127,7 +1322,7 @@
       ctx.fillText(tag.uid, 174, 140);
       ctx.fillRect(174, 158, 224, 28);
       ctx.fillStyle = th.bg0;
-      ctx.fillText(emu ? 'EMULACJA AKTYWNA' : '[OK] EMULUJ KARTĘ', 184, 173);
+      ctx.fillText(emu ? 'EMULACJA AKTYWNA' : '[OK] EMULUJ KARTE', 184, 173);
     } else {
       ctx.font = '700 19px "JetBrains Mono", Consolas, monospace';
       ctx.fillText('Przyloz karte / tag...', 174, 102);
@@ -1265,12 +1460,10 @@
     ctx.lineWidth = 2.6;
     ctx.strokeRect(ox - 2, oy - 2, gw + 4, gh + 4);
 
-    // Jedzenie (migające)
     ctx.fillStyle = th.ink;
     const fPad = (Math.floor(now / 220) % 2 === 0) ? 2 : 4;
     ctx.fillRect(ox + sn.food.x * cell + fPad, oy + sn.food.y * cell + fPad, cell - fPad * 2, cell - fPad * 2);
 
-    // Ciało węża
     sn.body.forEach((seg, idx) => {
       const p = idx === 0 ? 1 : 2;
       ctx.fillRect(ox + seg.x * cell + p, oy + seg.y * cell + p, cell - p * 2, cell - p * 2);
@@ -1288,11 +1481,11 @@
       ctx.textAlign = 'left';
     }
 
-    drawFooterBar(ctx, th, 'D-PAD: STERUJ', '[BACK] WYJDZ');
+    drawFooterBar(ctx, th, 'D-PAD / WASD: STERUJ', '[BACK] WYJDZ');
   }
 
   function renderSettings(ctx, th) {
-    drawStatusBar(ctx, th, 'OS SETTINGS', 'v3.0');
+    drawStatusBar(ctx, th, 'OS SETTINGS', 'v4.0');
     const curTheme = LCD_THEMES[osPrefs.themeIdx];
     const muted = A() ? A().isMuted() : false;
     const rows = [
@@ -1319,20 +1512,28 @@
   }
 
   function renderAbout(ctx, th) {
-    drawStatusBar(ctx, th, 'ABOUT MECEPY STUDIO', 'v3.0');
+    drawStatusBar(ctx, th, 'ABOUT MECEPY STUDIO', 'v4.0');
     ctx.fillStyle = th.ink;
-    ctx.font = '700 21px "JetBrains Mono", Consolas, monospace';
-    ctx.fillText('MECEPY BadUSB / BadKB v3.0', 20, 74);
-    ctx.font = '600 16px "JetBrains Mono", Consolas, monospace';
-    ctx.fillText('Autor: Mecepy (by Mecepy Studio)', 20, 108);
-    ctx.fillText('Virtual Flipper OS · 30 blokow', 20, 136);
-    ctx.fillText('Web Serial API · QR · Audyt 40ms', 20, 164);
-    ctx.fillText('URL: mecepy.github.io/BadUSB/', 20, 192);
+    ctx.font = '700 20px "JetBrains Mono", Consolas, monospace';
+    ctx.fillText('MECEPY BadUSB / BadKB v4.0', 20, 72);
+    ctx.font = '600 15px "JetBrains Mono", Consolas, monospace';
+    ctx.fillText('Autor: Mecepy (by Mecepy Studio)', 20, 102);
+    ctx.fillText('Desk Mode (WASD/Strzalki) · 13 Apps', 20, 128);
+
+    if (extInfo.usbConnected) {
+      const bat = extInfo.usbBatteryPct != null ? `${extInfo.usbBatteryPct}%` : '--%';
+      const sd = extInfo.usbSdFreeLabel || 'OK';
+      ctx.fillText(`USB LIVE: ${trunc(extInfo.usbDeviceName || 'Flipper', 14)} · BAT ${bat}`, 20, 158);
+      ctx.fillText(`microSD wolne: ${sd} · 40ms SAFE`, 20, 184);
+    } else {
+      ctx.fillText('Auto-Fix · Smart Paste · PRO · CRC', 20, 158);
+      ctx.fillText('URL: mecepy.github.io/BadUSB/', 20, 184);
+    }
     drawFooterBar(ctx, th, '100% OFFLINE STUDIO', '[BACK] MENU');
   }
 
   // =========================================================================
-  // 7. GŁÓWNA FUNKCJA RENDEROWANIA KLATKI LCD + PĘTLA ANIMACJI
+  // 9. GŁÓWNA FUNKCJA RENDEROWANIA KLATKI LCD + PĘTLA ANIMACJI
   // =========================================================================
   function drawFrame(now) {
     if (!canvasEl) return;
@@ -1350,7 +1551,6 @@
     ctx.save();
     ctx.scale(dpr, dpr);
 
-    // Tło LCD
     const bg = ctx.createRadialGradient(LCD_W * 0.5, LCD_H * 0.45, 24, LCD_W * 0.5, LCD_H * 0.5, LCD_W * 0.72);
     bg.addColorStop(0, th.bg0);
     bg.addColorStop(0.65, th.bg1);
@@ -1358,14 +1558,12 @@
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, LCD_W, LCD_H);
 
-    // Mikro-siatka STN 128×64
     if (osPrefs.gridLines) {
       ctx.fillStyle = 'rgba(26, 13, 0, 0.045)';
       for (let x = 0; x < LCD_W; x += 4) ctx.fillRect(x, 0, 1, LCD_H);
       for (let y = 0; y < LCD_H; y += 4) ctx.fillRect(0, y, LCD_W, 1);
     }
 
-    // Jeśli trwa symulacja skryptu — zawsze wyświetl ekran BadKB Running
     const activeScreen = extInfo.simRunning ? 'badkb' : os.screen;
 
     switch (activeScreen) {
@@ -1377,6 +1575,7 @@
       case 'badkb':    renderBadKb(ctx, th, now); break;
       case 'browser':  renderBrowser(ctx, th); break;
       case 'subghz':   renderSubGhz(ctx, th, now); break;
+      case 'wifi':     renderWifiMarauder(ctx, th, now); break;
       case 'nfc':      renderNfcOrRfid(ctx, th, now, true); break;
       case 'rfid':     renderNfcOrRfid(ctx, th, now, false); break;
       case 'infrared': renderInfrared(ctx, th); break;
@@ -1389,7 +1588,6 @@
       default:         renderDesktop(ctx, th, now);
     }
 
-    // Tymczasowe powiadomienie (Toast) na dole LCD
     if (os.toastMsg && now < os.toastUntil) {
       ctx.fillStyle = th.ink;
       ctx.fillRect(36, LCD_H - 68, LCD_W - 72, 30);
@@ -1404,7 +1602,6 @@
       ctx.textAlign = 'left';
     }
 
-    // Szklany refleks LCD
     const sheen = ctx.createLinearGradient(0, 0, LCD_W * 0.65, LCD_H * 0.75);
     sheen.addColorStop(0, 'rgba(255, 255, 255, 0.14)');
     sheen.addColorStop(0.45, 'rgba(255, 255, 255, 0.03)');
@@ -1425,8 +1622,15 @@
       rafId = requestAnimationFrame(tick);
       if (document.hidden || !canvasEl) return;
 
-      const fastScreens = os.screen === 'snake' || os.screen === 'subghz' || os.screen === 'nfc' || os.screen === 'rfid' || extInfo.simRunning;
-      const minInterval = fastScreens ? 28 : 95; // ~35 FPS w grach/analizatorze, ~10 FPS na statycznym pulpicie (oszczędza baterię)
+      const fastScreens = (
+        os.screen === 'snake' ||
+        os.screen === 'subghz' ||
+        os.screen === 'wifi' ||
+        os.screen === 'nfc' ||
+        os.screen === 'rfid' ||
+        extInfo.simRunning
+      );
+      const minInterval = fastScreens ? 28 : 95;
       if (now - lastDrawTs < minInterval) return;
       lastDrawTs = now;
       drawFrame(now);
@@ -1435,7 +1639,7 @@
   }
 
   // =========================================================================
-  // 8. API PUBLICZNE DLA badusb-grafika.js I badusb-ui.js
+  // 10. API PUBLICZNE DLA badusb-grafika.js I badusb-ui.js
   // =========================================================================
   function attach(mount, canvas, info) {
     mountEl = mount;
@@ -1447,6 +1651,7 @@
       }
       prevSimRunning = Boolean(extInfo.simRunning);
     }
+    bindKeyboardControl();
     syncShellHardware();
     drawFrame(performance.now());
     startLoop();
@@ -1462,6 +1667,11 @@
     attach,
     setCallbacks,
     handleButton,
+    flashShellButton,
+    setKeyboardActive,
+    cycleTheme,
+    getThemeInfo,
+    exportScreenshot,
     openApp,
     goHome,
     addXp,
